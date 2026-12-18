@@ -1,13 +1,57 @@
-import { FilenSDK } from '@filen/sdk'
+import { FilenSDK, type FilenSDKConfig } from '@filen/sdk'
 export type ComicFile = { name: string; path: string; size: number }
+const SESSION_KEY = 'filen-comics-auth-v1'
 let client: FilenSDK | null = null
-export async function connectFilen(email: string, password: string, twoFactorCode?: string) {
+
+type SavedSession = Pick<FilenSDKConfig, 'apiKey' | 'masterKeys' | 'publicKey' | 'privateKey' | 'authVersion' | 'baseFolderUUID' | 'userId'>
+
+function sessionFromConfig(config: FilenSDKConfig): SavedSession {
+  const { apiKey, masterKeys, publicKey, privateKey, authVersion, baseFolderUUID, userId } = config
+  if (!apiKey || !masterKeys?.length || !publicKey || !privateKey || !authVersion || !baseFolderUUID || !userId) {
+    throw new Error('Filen did not return a complete reusable session.')
+  }
+  return { apiKey, masterKeys, publicKey, privateKey, authVersion, baseFolderUUID, userId }
+}
+
+export async function connectFilen(email: string, password: string, twoFactorCode?: string, rememberMe = false) {
   const sdk = new FilenSDK({ metadataCache: true, connectToSocket: false })
   await sdk.login({ email, password, ...(twoFactorCode ? { twoFactorCode } : {}) })
   client = sdk
+  if (rememberMe) {
+    try {
+      const session = sessionFromConfig(sdk.config)
+      localStorage.setItem(SESSION_KEY, JSON.stringify(session))
+    } catch (error) {
+      localStorage.removeItem(SESSION_KEY)
+      throw error
+    }
+  } else {
+    localStorage.removeItem(SESSION_KEY)
+  }
   return sdk
 }
-export function getFilen() { if (!client) throw new Error('Connect to Filen first.'); return client }
+
+export async function restoreFilenSession(): Promise<boolean> {
+  const raw = localStorage.getItem(SESSION_KEY)
+  if (!raw) return false
+  try {
+    const saved = JSON.parse(raw) as SavedSession
+    const session = sessionFromConfig(saved)
+    const sdk = new FilenSDK({ ...session, metadataCache: true, connectToSocket: false })
+    client = sdk
+    await sdk.fs().readdir({ path: '/' })
+    return true
+  } catch {
+    client = null
+    localStorage.removeItem(SESSION_KEY)
+    return false
+  }
+}
+
+export function getFilen() {
+  if (!client) throw new Error('Connect to Filen first.')
+  return client
+}
 export async function listComics(path: string): Promise<{ folders: string[]; comics: ComicFile[] }> {
   const fs = getFilen().fs()
   const entries = await fs.readdir({ path })
@@ -31,4 +75,7 @@ export async function readComic(path: string): Promise<Blob> {
   const bytes = await getFilen().fs().readFile({ path })
   return new Blob([bytes as BlobPart], { type: 'application/octet-stream' })
 }
-export function disconnectFilen() { client = null }
+export function disconnectFilen() {
+  client = null
+  localStorage.removeItem(SESSION_KEY)
+}
