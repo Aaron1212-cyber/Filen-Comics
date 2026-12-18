@@ -26,6 +26,12 @@ export default function App() {
   const [cbzPages, setCbzPages] = useState<ZipPage[]>([])
   const [pageLoading, setPageLoading] = useState(false)
   const pageRequests = useRef(new Map<number, Promise<void>>())
+  const pagesRef = useRef<string[]>([])
+  const activeComicRef = useRef<ComicFile | null>(null)
+  const viewRef = useRef<View>('library')
+  pagesRef.current = pages
+  activeComicRef.current = activeComic
+  viewRef.current = view
 
   async function refresh(nextPath = path) {
     setBusy(true); setError('')
@@ -108,23 +114,21 @@ export default function App() {
 
   useEffect(() => {
     if (view !== 'reader' || !activeComic || !cbzPages.length) return
-    let cancelled = false
     const read = (position: number, length: number) => readComicRange(activeComic.path, position, length)
     const targets = [page + 1, page + 2, page + 3].filter(i => i < cbzPages.length)
     for (const index of targets) {
-      if (pages[index] || pageRequests.current.has(index)) continue
+      if (pagesRef.current[index] || pageRequests.current.has(index)) continue
       const request = readCbzPage(cbzPages[index], read).then(blob => {
-        if (cancelled) return
+        if (viewRef.current !== 'reader' || activeComicRef.current?.path !== activeComic.path) return
         const url = URL.createObjectURL(blob)
         setPages(current => {
           if (current[index]) { URL.revokeObjectURL(url); return current }
           const next = [...current]; next[index] = url; return next
         })
-      }).catch(e => { if (!cancelled) setError(msg(e)) }).finally(() => pageRequests.current.delete(index))
+      }).catch(e => { if (viewRef.current === 'reader' && activeComicRef.current?.path === activeComic.path) setError(msg(e)) }).finally(() => pageRequests.current.delete(index))
       pageRequests.current.set(index, request)
     }
-    return () => { cancelled = true }
-  }, [view, activeComic, cbzPages, page, pages])
+  }, [view, activeComic, cbzPages, page])
 
   function closeReader() {
     pages.filter(Boolean).forEach(URL.revokeObjectURL)
