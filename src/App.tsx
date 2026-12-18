@@ -35,10 +35,12 @@ export default function App() {
   const [cbzPages, setCbzPages] = useState<ZipPage[]>([])
   const pageRequests = useRef(new Map<number, Promise<void>>())
   const pageStageRef = useRef<HTMLDivElement>(null)
+  const pageRef = useRef(0)
   const activeRangeReader = useRef<((position: number, length: number) => Promise<Uint8Array>) | null>(null)
   const pagesRef = useRef<string[]>([])
   const activeComicRef = useRef<ComicFile | null>(null)
   const viewRef = useRef<View>('library')
+  pageRef.current = page
   pagesRef.current = pages
   activeComicRef.current = activeComic
   viewRef.current = view
@@ -210,8 +212,8 @@ export default function App() {
     if (view !== 'reader') return
     const frame = requestAnimationFrame(() => scrollToPage(page))
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowRight') { e.preventDefault(); scrollToPage(page + 1) }
-      if (e.key === 'ArrowLeft') { e.preventDefault(); scrollToPage(page - 1) }
+      if (e.key === 'ArrowRight') { e.preventDefault(); scrollToPage(pageRef.current + 1) }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); scrollToPage(pageRef.current - 1) }
       if (e.key === 'Escape') closeReader()
     }
     window.addEventListener('keydown', onKey)
