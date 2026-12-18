@@ -25,7 +25,7 @@ export async function listComics(path: string): Promise<{ folders: string[]; com
 export async function readComicRange(path: string, position: number, length: number): Promise<Uint8Array> {
   if (length <= 0) return new Uint8Array()
   const result = await getFilen().fs().read({ path, position, length })
-  return new Uint8Array(result as Uint8Array)
+  return new Uint8Array(result as Uint8Array).subarray(0, length)
 }
 export async function readComic(path: string): Promise<Blob> {
   const bytes = await getFilen().fs().readFile({ path })
