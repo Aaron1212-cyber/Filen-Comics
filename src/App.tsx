@@ -34,6 +34,7 @@ export default function App() {
   const [activeComic, setActiveComic] = useState<ComicFile | null>(null)
   const [cbzPages, setCbzPages] = useState<ZipPage[]>([])
   const pageRequests = useRef(new Map<number, Promise<void>>())
+  const pageStageRef = useRef<HTMLDivElement>(null)
   const activeRangeReader = useRef<((position: number, length: number) => Promise<Uint8Array>) | null>(null)
   const pagesRef = useRef<string[]>([])
   const activeComicRef = useRef<ComicFile | null>(null)
@@ -201,16 +202,21 @@ export default function App() {
   }
 
   const pageCount = pages.length
+  function scrollToPage(index: number) {
+    const target = Math.max(0, Math.min(pageCount - 1, index))
+    pageStageRef.current?.querySelector<HTMLElement>(`[data-page="${target}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
   useEffect(() => {
+    if (view !== 'reader') return
+    const frame = requestAnimationFrame(() => scrollToPage(page))
     const onKey = (e: KeyboardEvent) => {
-      if (view !== 'reader') return
-      if (e.key === 'ArrowRight') setPage(p => Math.min(p + 1, pageCount - 1))
-      if (e.key === 'ArrowLeft') setPage(p => Math.max(0, p - 1))
+      if (e.key === 'ArrowRight') { e.preventDefault(); scrollToPage(page + 1) }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); scrollToPage(page - 1) }
       if (e.key === 'Escape') closeReader()
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [view, pageCount, pages])
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('keydown', onKey) }
+  }, [view, activeComic])
 
   const visible = comics.filter(c => c.name.toLowerCase().includes(query.toLowerCase()))
   const crumbs = path.split('/').filter(Boolean)
@@ -247,12 +253,16 @@ export default function App() {
       {!busy && !folders.length && !visible.length && <div className="empty"><Cloud /><h3>No comics in this folder</h3><p>Open a folder in Filen or use Open local to read a CBZ/CBR from this device.</p></div>}
     </> : <section className="reader">
       <header className="reader-bar"><button className="icon-btn" onClick={closeReader}><X /></button><div className="reader-name">{comicTitle}</div><span className="page-count">{page + 1} / {pageCount}</span><button className={'bookmark-btn' + (bookmarks[activeComic?.path || '']?.page === page ? ' saved' : '')} onClick={bookmarkCurrentPage} title="Bookmark this page"><Bookmark size={17}/><span>Bookmark</span></button></header>
-      <div className="page-stage" onTouchStart={e => { (window as any).__touchX = e.touches[0].clientX }} onTouchEnd={e => { const d = e.changedTouches[0].clientX - (window as any).__touchX; if (Math.abs(d) > 45) setPage(p => Math.max(0, Math.min(pageCount - 1, p + (d < 0 ? 1 : -1)))) }}>
-        <button className="page-arrow left" onClick={() => setPage(p => Math.max(0, p - 1))} disabled={page === 0}><ChevronLeft /></button>
-        {pages[page] ? <img src={pages[page]} alt={`Page ${page + 1}`} /> : <div className="page-loading">Loading page {page + 1}…</div>}
-        <button className="page-arrow right" onClick={() => setPage(p => Math.min(pageCount - 1, p + 1))} disabled={page === pageCount - 1}><ChevronRight /></button>
+      <div className="page-stage" ref={pageStageRef} onScroll={e => {
+        const root = e.currentTarget
+        const marker = Array.from(root.querySelectorAll<HTMLElement>('[data-page]')).find(el => el.getBoundingClientRect().bottom > root.getBoundingClientRect().top + 80)
+        if (marker) { const next = Number(marker.dataset.page); setPage(current => current === next ? current : next) }
+      }}>
+        {pages.map((url, index) => <div className="comic-page" data-page={index} key={index}>
+          {url ? <img src={url} alt={`Page ${index + 1}`} draggable={false} /> : <div className="page-placeholder"><span>Loading page {index + 1}…</span></div>}
+        </div>)}
       </div>
-      <footer className="reader-footer"><input type="range" min="0" max={Math.max(0, pageCount - 1)} value={page} onChange={e => setPage(Number(e.target.value))} /><div><button onClick={() => setPage(p => Math.max(0, p - 1))} disabled={page === 0}>Previous</button><button onClick={() => setPage(p => Math.min(pageCount - 1, p + 1))} disabled={page === pageCount - 1}>Next</button></div></footer>
+      <footer className="reader-footer"><input aria-label="Page" type="range" min="0" max={Math.max(0, pageCount - 1)} value={page} onChange={e => scrollToPage(Number(e.target.value))} /><div><button onClick={() => scrollToPage(page - 1)} disabled={page === 0}>Previous page</button><button onClick={() => scrollToPage(page + 1)} disabled={page === pageCount - 1}>Next page</button></div></footer>
     </section>}
   </main>
 }
