@@ -1,7 +1,6 @@
 import {useEffect,useMemo,useState} from 'react'
 import {BookOpen,ChevronLeft,ChevronRight,Cloud,Folder,LogOut,Search,X} from 'lucide-react'
 import {connectFilen,disconnectFilen,listComics,readComic,type ComicFile} from './filen'
-import {unpackComic} from './archive'
 type View='library'|'reader'
 export default function App(){
  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[twoFactor,setTwoFactor]=useState('')
@@ -11,7 +10,7 @@ export default function App(){
  const [page,setPage]=useState(0),[comicTitle,setComicTitle]=useState(''),[loadingLabel,setLoadingLabel]=useState('')
  async function refresh(nextPath=path){setBusy(true);setError('');try{const r=await listComics(nextPath);setPath(nextPath);setFolders(r.folders);setComics(r.comics)}catch(e){setError(msg(e))}finally{setBusy(false)}}
  async function login(e:React.FormEvent){e.preventDefault();setBusy(true);setError('');try{await connectFilen(email,password,twoFactor||undefined);setConnected(true);setPassword('');await refresh('/')}catch(e){setError(msg(e))}finally{setBusy(false)}}
- async function openComic(c:ComicFile){setBusy(true);setLoadingLabel('Loading comic from Filen…');setError('');try{const blob=await readComic(c.path);setLoadingLabel('Preparing pages…');const p=await unpackComic(blob,c.name);setPages(p);setPage(0);setComicTitle(c.name);setView('reader')}catch(e){setError(msg(e))}finally{setBusy(false);setLoadingLabel('')}}
+ async function openComic(c:ComicFile){setBusy(true);setLoadingLabel('Loading comic from Filen…');setError('');try{const blob=await readComic(c.path);setLoadingLabel('Preparing pages…');const {unpackComic}=await import('./archive');const p=await unpackComic(blob,c.name);setPages(p);setPage(0);setComicTitle(c.name);setView('reader')}catch(e){setError(msg(e))}finally{setBusy(false);setLoadingLabel('')}}
  function closeReader(){pages.forEach(URL.revokeObjectURL);setPages([]);setView('library')}
  function logout(){closeReader();disconnectFilen();setConnected(false);setFolders([]);setComics([]);setPath('/');setPassword('')}
  useEffect(()=>{const onKey=(e:KeyboardEvent)=>{if(view!=='reader')return;if(e.key==='ArrowRight')setPage(p=>Math.min(p+1,pages.length-1));if(e.key==='ArrowLeft')setPage(p=>Math.max(0,p-1));if(e.key==='Escape')closeReader()};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey)},[view,pages.length])
