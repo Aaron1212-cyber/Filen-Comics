@@ -10,6 +10,8 @@ export default function App() {
   const [password, setPassword] = useState('')
   const [twoFactor, setTwoFactor] = useState('')
   const [connected, setConnected] = useState(false)
+  const [authChecking, setAuthChecking] = useState(true)
+  const [rememberMe, setRememberMe] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [path, setPath] = useState('/')
@@ -31,6 +33,27 @@ export default function App() {
   pagesRef.current = pages
   activeComicRef.current = activeComic
   viewRef.current = view
+
+  useEffect(() => {
+    let cancelled = false
+    const restore = async () => {
+      try {
+        const { restoreFilenSession } = await import('./filen')
+        const restored = await restoreFilenSession()
+        if (cancelled) return
+        if (restored) {
+          setConnected(true)
+          await refresh('/')
+        }
+      } catch (e) {
+        if (!cancelled) setError(msg(e))
+      } finally {
+        if (!cancelled) setAuthChecking(false)
+      }
+    }
+    void restore()
+    return () => { cancelled = true }
+  }, [])
 
   async function refresh(nextPath = path) {
     setBusy(true); setError('')
@@ -77,7 +100,7 @@ export default function App() {
     e.preventDefault(); setBusy(true); setError('')
     try {
       const { connectFilen } = await import('./filen')
-      await connectFilen(email, password, twoFactor || undefined)
+      await connectFilen(email, password, twoFactor || undefined, rememberMe)
       setConnected(true); setPassword('')
       await refresh('/')
     } catch (e) { setError(msg(e)) }
@@ -164,6 +187,8 @@ export default function App() {
   const visible = comics.filter(c => c.name.toLowerCase().includes(query.toLowerCase()))
   const crumbs = path.split('/').filter(Boolean)
 
+  if (authChecking) return <main className="login-shell"><div className="login-card"><div className="brand"><div className="brand-icon"><BookOpen /></div><div><h1>Filen Comics</h1><p>Your cloud comic shelf</p></div></div><p className="muted">Checking your saved Filen session…</p></div></main>
+
   if (!connected) return <main className="login-shell"><div className="login-card">
     <div className="brand"><div className="brand-icon"><BookOpen /></div><div><h1>Filen Comics</h1><p>Your cloud comic shelf</p></div></div>
     <h2>Connect your Filen account</h2><p className="muted">Your login is used in this browser to connect directly to Filen. No intermediary account server is included.</p>
@@ -171,10 +196,11 @@ export default function App() {
       <label>Email<input type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} required /></label>
       <label>Password<input type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required /></label>
       <label>2FA code <span className="optional">optional</span><input inputMode="numeric" autoComplete="one-time-code" value={twoFactor} onChange={e => setTwoFactor(e.target.value)} /></label>
+      <label className="remember-row"><input type="checkbox" checked={rememberMe} onChange={e => setRememberMe(e.target.checked)} /> Stay logged in on this device</label>
       <button className="primary" disabled={busy}>{busy ? 'Connecting…' : 'Connect to Filen'}</button>
     </form>
     {error && <p className="error">{error}</p>}
-    <p className="tiny">Use only a trusted deployment you control. Authentication and SDK browser compatibility are still being tested.</p>
+    <p className="tiny">Stay logged in saves Filen session credentials in this browser, not your password. Anyone with access to this browser profile may be able to use the saved session. Log out to remove it.</p>
   </div></main>
 
   return <main className="app-shell">
