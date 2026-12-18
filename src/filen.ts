@@ -77,7 +77,14 @@ export async function readComic(path: string, size: number, onProgress?: (loaded
   let loaded = 0
   while (loaded < size) {
     const length = Math.min(chunkSize, size - loaded)
-    const chunk = await readComicRange(path, loaded, length)
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    let chunk: Uint8Array
+    try {
+      chunk = await Promise.race([
+        readComicRange(path, loaded, length),
+        new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error('Filen CBR download timed out after 45 seconds. Try again or open the comic locally.')), 45000) })
+      ])
+    } finally { if (timeout) clearTimeout(timeout) }
     if (!chunk.length) throw new Error('Filen returned an empty CBR download at ' + loaded + ' bytes of ' + size + '.')
     if (chunk.length !== length) throw new Error('CBR download stopped early at ' + (loaded + chunk.length) + ' of ' + size + ' bytes. Try again or open the original file locally.')
     chunks.push(chunk); loaded += chunk.length; onProgress?.(loaded)
