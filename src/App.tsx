@@ -24,7 +24,6 @@ export default function App() {
   const [loadingLabel, setLoadingLabel] = useState('')
   const [activeComic, setActiveComic] = useState<ComicFile | null>(null)
   const [cbzPages, setCbzPages] = useState<ZipPage[]>([])
-  const [pageLoading, setPageLoading] = useState(false)
   const pageRequests = useRef(new Map<number, Promise<void>>())
   const pagesRef = useRef<string[]>([])
   const activeComicRef = useRef<ComicFile | null>(null)
@@ -104,6 +103,13 @@ export default function App() {
         setLoadingLabel('Extracting CBR pages…')
         const { unpackComic } = await import('./archive')
         const urls = await unpackComic(blob, comic.name)
+        if (urls[0]) {
+          try {
+            const coverBlob = await fetch(urls[0]).then(response => response.blob())
+            await saveCachedCover(coverCacheKey(comic.path, comic.size), coverBlob)
+            setCovers(current => ({ ...current, [comic.path]: URL.createObjectURL(coverBlob) }))
+          } catch { /* Cover generation must not block opening the comic. */ }
+        }
         setCbzPages([]); setPages(urls); setPage(0); setView('reader')
       }
     } catch (e) {
