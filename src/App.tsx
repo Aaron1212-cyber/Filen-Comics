@@ -1,22 +1,201 @@
-import {useEffect,useMemo,useState} from 'react'
-import {BookOpen,ChevronLeft,ChevronRight,Cloud,Folder,LogOut,Search,X} from 'lucide-react'
-import type {ComicFile} from './filen'
-type View='library'|'reader'
-export default function App(){
- const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[twoFactor,setTwoFactor]=useState('')
- const [connected,setConnected]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('')
- const [path,setPath]=useState('/'),[folders,setFolders]=useState<string[]>([]),[comics,setComics]=useState<ComicFile[]>([])
- const [query,setQuery]=useState(''),[view,setView]=useState<View>('library'),[pages,setPages]=useState<string[]>([])
- const [page,setPage]=useState(0),[comicTitle,setComicTitle]=useState(''),[loadingLabel,setLoadingLabel]=useState('')
- async function refresh(nextPath=path){setBusy(true);setError('');try{const {listComics}=await import('./filen');const r=await listComics(nextPath);setPath(nextPath);setFolders(r.folders);setComics(r.comics)}catch(e){setError(msg(e))}finally{setBusy(false)}}
- async function login(e:React.FormEvent){e.preventDefault();setBusy(true);setError('');try{const {connectFilen}=await import('./filen');await connectFilen(email,password,twoFactor||undefined);setConnected(true);setPassword('');await refresh('/')}catch(e){setError(msg(e))}finally{setBusy(false)}}
- async function openComic(c:ComicFile){setBusy(true);setLoadingLabel('Loading comic from Filen…');setError('');try{const {readComic}=await import('./filen');const blob=await readComic(c.path);setLoadingLabel('Preparing pages…');const {unpackComic}=await import('./archive');const p=await unpackComic(blob,c.name);setPages(p);setPage(0);setComicTitle(c.name);setView('reader')}catch(e){setError(msg(e))}finally{setBusy(false);setLoadingLabel('')}}
- function closeReader(){pages.forEach(URL.revokeObjectURL);setPages([]);setView('library')}
- async function logout(){closeReader();const {disconnectFilen}=await import('./filen');disconnectFilen();setConnected(false);setFolders([]);setComics([]);setPath('/');setPassword('')}
- useEffect(()=>{const onKey=(e:KeyboardEvent)=>{if(view!=='reader')return;if(e.key==='ArrowRight')setPage(p=>Math.min(p+1,pages.length-1));if(e.key==='ArrowLeft')setPage(p=>Math.max(0,p-1));if(e.key==='Escape')closeReader()};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey)},[view,pages.length])
- const visible=comics.filter(c=>c.name.toLowerCase().includes(query.toLowerCase())),crumbs=path.split('/').filter(Boolean)
- if(!connected)return <main className="login-shell"><div className="login-card"><div className="brand"><div className="brand-icon"><BookOpen/></div><div><h1>Filen Comics</h1><p>Your cloud comic shelf</p></div></div><h2>Connect your Filen account</h2><p className="muted">Your login is used in this browser to connect directly to Filen. No intermediary account server is included.</p><form onSubmit={login}><label>Email<input type="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} required/></label><label>Password<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required/></label><label>2FA code <span className="optional">optional</span><input inputMode="numeric" autoComplete="one-time-code" value={twoFactor} onChange={e=>setTwoFactor(e.target.value)}/></label><button className="primary" disabled={busy}>{busy?'Connecting…':'Connect to Filen'}</button></form>{error&&<p className="error">{error}</p>}<p className="tiny">Use only a trusted deployment you control. This is an early prototype; authentication and SDK browser compatibility need testing.</p></div></main>
- return <main className="app-shell">{view==='library'?<><header className="topbar"><div className="brand compact"><div className="brand-icon"><BookOpen/></div><div><h1>Filen Comics</h1><p>Connected to Filen</p></div></div><button className="icon-btn" onClick={logout}><LogOut/></button></header><section className="library-head"><div><span className="eyebrow">YOUR LIBRARY</span><h2>Comics</h2><p className="muted">Browse your Filen folders and open a book.</p></div><div className="count"><strong>{comics.length}</strong><span>in this folder</span></div></section><div className="pathbar"><button className="crumb" onClick={()=>refresh('/')}>Filen Drive</button>{crumbs.map((c,i)=><span className="crumb-wrap" key={i}><span className="slash">/</span><button className="crumb" onClick={()=>refresh('/'+crumbs.slice(0,i+1).join('/'))}>{c}</button></span>)}</div><div className="toolbar"><div className="search"><Search/><input placeholder="Search this folder" value={query} onChange={e=>setQuery(e.target.value)}/></div><button className="refresh" onClick={()=>refresh()} disabled={busy}>Refresh</button></div>{error&&<p className="error">{error}</p>}{busy&&<div className="loading">{loadingLabel||'Loading Filen folder…'}</div>}{folders.length>0&&<section className="folder-grid">{folders.map(f=><button className="folder-card" key={f} onClick={()=>refresh(path==='/'?'/'+f:path+'/'+f)}><Folder/><span>{f}</span><ChevronRight/></button>)}</section>}<section className="comic-grid">{visible.map(c=><button className="comic-card" key={c.path} onClick={()=>openComic(c)}><div className="cover"><BookOpen/><span>{c.name.toLowerCase().endsWith('.cbr')?'CBR':'CBZ'}</span></div><strong>{c.name.replace(/\.(cbz|cbr)$/i,'')}</strong><small>{size(c.size)}</small></button>)}</section>{!busy&&!folders.length&&!visible.length&&<div className="empty"><Cloud/><h3>No comics in this folder</h3><p>Open a folder or add CBZ/CBR files to Filen.</p></div>}</>:<section className="reader"><header className="reader-bar"><button className="icon-btn" onClick={closeReader}><X/></button><div className="reader-name">{comicTitle}</div><span className="page-count">{page+1} / {pages.length}</span></header><div className="page-stage" onTouchStart={e=>{(window as any).__touchX=e.touches[0].clientX}} onTouchEnd={e=>{const d=e.changedTouches[0].clientX-(window as any).__touchX;if(Math.abs(d)>45)setPage(p=>Math.max(0,Math.min(pages.length-1,p+(d<0?1:-1))))}}><button className="page-arrow left" onClick={()=>setPage(p=>Math.max(0,p-1))} disabled={page===0}><ChevronLeft/></button><img src={pages[page]} alt={`Page ${page+1}`}/><button className="page-arrow right" onClick={()=>setPage(p=>Math.min(pages.length-1,p+1))} disabled={page===pages.length-1}><ChevronRight/></button></div><footer className="reader-footer"><input type="range" min="0" max={Math.max(0,pages.length-1)} value={page} onChange={e=>setPage(Number(e.target.value))}/><div><button onClick={()=>setPage(p=>Math.max(0,p-1))} disabled={page===0}>Previous</button><button onClick={()=>setPage(p=>Math.min(pages.length-1,p+1))} disabled={page===pages.length-1}>Next</button></div></footer></section>}</main>
+import { useEffect, useRef, useState } from 'react'
+import { BookOpen, ChevronLeft, ChevronRight, Cloud, Folder, LogOut, Search, X } from 'lucide-react'
+import type { ComicFile } from './filen'
+import { coverCacheKey, getCachedCover, indexCbz, readCbzPage, saveCachedCover, type ZipPage } from './archive'
+import { readComicRange } from './filen'
+
+type View = 'library' | 'reader'
+export default function App() {
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [twoFactor, setTwoFactor] = useState('')
+  const [connected, setConnected] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [path, setPath] = useState('/')
+  const [folders, setFolders] = useState<string[]>([])
+  const [comics, setComics] = useState<ComicFile[]>([])
+  const [covers, setCovers] = useState<Record<string, string>>({})
+  const [query, setQuery] = useState('')
+  const [view, setView] = useState<View>('library')
+  const [pages, setPages] = useState<string[]>([])
+  const [page, setPage] = useState(0)
+  const [comicTitle, setComicTitle] = useState('')
+  const [loadingLabel, setLoadingLabel] = useState('')
+  const [activeComic, setActiveComic] = useState<ComicFile | null>(null)
+  const [cbzPages, setCbzPages] = useState<ZipPage[]>([])
+  const [pageLoading, setPageLoading] = useState(false)
+  const pageRequests = useRef(new Map<number, Promise<void>>())
+
+  async function refresh(nextPath = path) {
+    setBusy(true); setError('')
+    try {
+      const { listComics } = await import('./filen')
+      const result = await listComics(nextPath)
+      setPath(nextPath); setFolders(result.folders); setComics(result.comics)
+    } catch (e) { setError(msg(e)) }
+    finally { setBusy(false) }
+  }
+
+  useEffect(() => {
+    if (!connected || !comics.length) return
+    let cancelled = false
+    const created: string[] = []
+    const load = async (comic: ComicFile) => {
+      if (!/\.cbz$/i.test(comic.name)) return
+      const key = coverCacheKey(comic.path, comic.size)
+      let blob = await getCachedCover(key)
+      if (!blob) {
+        const read = (position: number, length: number) => readComicRange(comic.path, position, length)
+        const entries = await indexCbz(comic.size, read)
+        const preferred = entries.find(entry => /(^|\/)cover\.(jpe?g|png|webp)$/i.test(entry.name)) || entries[0]
+        blob = await readCbzPage(preferred, read)
+        await saveCachedCover(key, blob)
+      }
+      if (!cancelled) {
+        const url = URL.createObjectURL(blob)
+        created.push(url)
+        setCovers(current => ({ ...current, [comic.path]: url }))
+      }
+    }
+    const run = async () => {
+      for (let i = 0; i < comics.length; i += 3) {
+        await Promise.all(comics.slice(i, i + 3).map(c => load(c).catch(() => undefined)))
+        if (cancelled) break
+      }
+    }
+    void run()
+    return () => { cancelled = true; created.forEach(URL.revokeObjectURL) }
+  }, [connected, comics])
+
+  async function login(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true); setError('')
+    try {
+      const { connectFilen } = await import('./filen')
+      await connectFilen(email, password, twoFactor || undefined)
+      setConnected(true); setPassword('')
+      await refresh('/')
+    } catch (e) { setError(msg(e)) }
+    finally { setBusy(false) }
+  }
+
+  async function openComic(comic: ComicFile) {
+    setBusy(true); setLoadingLabel('Reading comic directory from Filen…'); setError('')
+    setActiveComic(comic); setComicTitle(comic.name); setCbzPages([]); setPages([])
+    try {
+      if (/\.cbz$/i.test(comic.name)) {
+        const read = (position: number, length: number) => readComicRange(comic.path, position, length)
+        const entries = await indexCbz(comic.size, read)
+        setLoadingLabel('Loading first page…')
+        const first = await readCbzPage(entries[0], read)
+        const urls = Array(entries.length).fill('') as string[]
+        urls[0] = URL.createObjectURL(first)
+        setCbzPages(entries); setPages(urls); setPage(0); setView('reader')
+      } else {
+        setLoadingLabel('Downloading CBR archive…')
+        const { readComic } = await import('./filen')
+        const blob = await readComic(comic.path)
+        setLoadingLabel('Extracting CBR pages…')
+        const { unpackComic } = await import('./archive')
+        const urls = await unpackComic(blob, comic.name)
+        setCbzPages([]); setPages(urls); setPage(0); setView('reader')
+      }
+    } catch (e) {
+      setActiveComic(null)
+      setError(msg(e))
+    } finally { setBusy(false); setLoadingLabel('') }
+  }
+
+  useEffect(() => {
+    if (view !== 'reader' || !activeComic || !cbzPages.length) return
+    let cancelled = false
+    const read = (position: number, length: number) => readComicRange(activeComic.path, position, length)
+    const targets = [page + 1, page + 2, page + 3].filter(i => i < cbzPages.length)
+    for (const index of targets) {
+      if (pages[index] || pageRequests.current.has(index)) continue
+      const request = readCbzPage(cbzPages[index], read).then(blob => {
+        if (cancelled) return
+        const url = URL.createObjectURL(blob)
+        setPages(current => {
+          if (current[index]) { URL.revokeObjectURL(url); return current }
+          const next = [...current]; next[index] = url; return next
+        })
+      }).catch(e => { if (!cancelled) setError(msg(e)) }).finally(() => pageRequests.current.delete(index))
+      pageRequests.current.set(index, request)
+    }
+    return () => { cancelled = true }
+  }, [view, activeComic, cbzPages, page, pages])
+
+  function closeReader() {
+    pages.filter(Boolean).forEach(URL.revokeObjectURL)
+    setPages([]); setCbzPages([]); setActiveComic(null); setPage(0); setView('library')
+    pageRequests.current.clear()
+  }
+  async function logout() {
+    closeReader()
+    Object.values(covers).forEach(URL.revokeObjectURL)
+    setCovers({})
+    const { disconnectFilen } = await import('./filen')
+    disconnectFilen(); setConnected(false); setFolders([]); setComics([]); setPath('/'); setPassword('')
+  }
+
+  const pageCount = pages.length
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (view !== 'reader') return
+      if (e.key === 'ArrowRight') setPage(p => Math.min(p + 1, pageCount - 1))
+      if (e.key === 'ArrowLeft') setPage(p => Math.max(0, p - 1))
+      if (e.key === 'Escape') closeReader()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [view, pageCount, pages])
+
+  const visible = comics.filter(c => c.name.toLowerCase().includes(query.toLowerCase()))
+  const crumbs = path.split('/').filter(Boolean)
+
+  if (!connected) return <main className="login-shell"><div className="login-card">
+    <div className="brand"><div className="brand-icon"><BookOpen /></div><div><h1>Filen Comics</h1><p>Your cloud comic shelf</p></div></div>
+    <h2>Connect your Filen account</h2><p className="muted">Your login is used in this browser to connect directly to Filen. No intermediary account server is included.</p>
+    <form onSubmit={login}>
+      <label>Email<input type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} required /></label>
+      <label>Password<input type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required /></label>
+      <label>2FA code <span className="optional">optional</span><input inputMode="numeric" autoComplete="one-time-code" value={twoFactor} onChange={e => setTwoFactor(e.target.value)} /></label>
+      <button className="primary" disabled={busy}>{busy ? 'Connecting…' : 'Connect to Filen'}</button>
+    </form>
+    {error && <p className="error">{error}</p>}
+    <p className="tiny">Use only a trusted deployment you control. Authentication and SDK browser compatibility are still being tested.</p>
+  </div></main>
+
+  return <main className="app-shell">
+    {view === 'library' ? <>
+      <header className="topbar"><div className="brand compact"><div className="brand-icon"><BookOpen /></div><div><h1>Filen Comics</h1><p>Connected to Filen</p></div></div><button className="icon-btn" onClick={logout}><LogOut /></button></header>
+      <section className="library-head"><div><span className="eyebrow">YOUR LIBRARY</span><h2>Comics</h2><p className="muted">Browse your Filen folders and open a book.</p></div><div className="count"><strong>{comics.length}</strong><span>in this folder</span></div></section>
+      <div className="pathbar"><button className="crumb" onClick={() => refresh('/')}>Filen Drive</button>{crumbs.map((crumb, i) => <span className="crumb-wrap" key={i}><span className="slash">/</span><button className="crumb" onClick={() => refresh('/' + crumbs.slice(0, i + 1).join('/'))}>{crumb}</button></span>)}</div>
+      <div className="toolbar"><div className="search"><Search /><input placeholder="Search this folder" value={query} onChange={e => setQuery(e.target.value)} /></div><button className="refresh" onClick={() => refresh()} disabled={busy}>Refresh</button></div>
+      {error && <p className="error">{error}</p>}
+      {busy && <div className="loading">{loadingLabel || 'Loading Filen folder…'}</div>}
+      {folders.length > 0 && <section className="folder-grid">{folders.map(folder => <button className="folder-card" key={folder} onClick={() => refresh(path === '/' ? '/' + folder : path + '/' + folder)}><Folder /><span>{folder}</span><ChevronRight /></button>)}</section>}
+      <section className="comic-grid">{visible.map(comic => <button className="comic-card" key={comic.path} onClick={() => openComic(comic)}>
+        <div className="cover">{covers[comic.path] ? <img src={covers[comic.path]} alt="" loading="lazy" /> : <><BookOpen /><span>{comic.name.toLowerCase().endsWith('.cbr') ? 'CBR' : 'CBZ'}</span></>}</div>
+        <strong>{comic.name.replace(/\.(cbz|cbr)$/i, '')}</strong><small>{size(comic.size)}</small>
+      </button>)}</section>
+      {!busy && !folders.length && !visible.length && <div className="empty"><Cloud /><h3>No comics in this folder</h3><p>Open a folder or add CBZ/CBR files to Filen.</p></div>}
+    </> : <section className="reader">
+      <header className="reader-bar"><button className="icon-btn" onClick={closeReader}><X /></button><div className="reader-name">{comicTitle}</div><span className="page-count">{page + 1} / {pageCount}</span></header>
+      <div className="page-stage" onTouchStart={e => { (window as any).__touchX = e.touches[0].clientX }} onTouchEnd={e => { const d = e.changedTouches[0].clientX - (window as any).__touchX; if (Math.abs(d) > 45) setPage(p => Math.max(0, Math.min(pageCount - 1, p + (d < 0 ? 1 : -1)))) }}>
+        <button className="page-arrow left" onClick={() => setPage(p => Math.max(0, p - 1))} disabled={page === 0}><ChevronLeft /></button>
+        {pages[page] ? <img src={pages[page]} alt={`Page ${page + 1}`} /> : <div className="page-loading">Loading page {page + 1}…</div>}
+        <button className="page-arrow right" onClick={() => setPage(p => Math.min(pageCount - 1, p + 1))} disabled={page === pageCount - 1}><ChevronRight /></button>
+      </div>
+      <footer className="reader-footer"><input type="range" min="0" max={Math.max(0, pageCount - 1)} value={page} onChange={e => setPage(Number(e.target.value))} /><div><button onClick={() => setPage(p => Math.max(0, p - 1))} disabled={page === 0}>Previous</button><button onClick={() => setPage(p => Math.min(pageCount - 1, p + 1))} disabled={page === pageCount - 1}>Next</button></div></footer>
+    </section>}
+  </main>
 }
-function msg(e:unknown){return e instanceof Error?e.message:String(e)}
-function size(n?:number){if(!n)return 'Comic archive';const u=['B','KB','MB','GB'];let i=0,v=n;while(v>=1024&&i<3){v/=1024;i++}return `${v.toFixed(i?1:0)} ${u[i]}`}
+function msg(e: unknown) { return e instanceof Error ? e.message : String(e) }
+function size(n?: number) {
+  if (!n) return 'Comic archive'
+  const units = ['B', 'KB', 'MB', 'GB']; let i = 0, value = n
+  while (value >= 1024 && i < 3) { value /= 1024; i++ }
+  return `${value.toFixed(i ? 1 : 0)} ${units[i]}`
+}
