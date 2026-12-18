@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { BookOpen, ChevronLeft, ChevronRight, Cloud, Folder, LogOut, Search, X } from 'lucide-react'
+import { BookOpen, ChevronLeft, ChevronRight, Cloud, Folder, LogOut, Search, X, FilePlus } from 'lucide-react'
 import type { ComicFile } from './filen'
 import { coverCacheKey, getCachedCover, indexCbz, readCbzPage, saveCachedCover, type ZipPage } from './archive'
 import { readComicRange } from './filen'
@@ -17,6 +17,8 @@ export default function App() {
   const [path, setPath] = useState('/')
   const [folders, setFolders] = useState<string[]>([])
   const [comics, setComics] = useState<ComicFile[]>([])
+  const [localComics, setLocalComics] = useState<File[]>([])
+  const [localInputKey, setLocalInputKey] = useState(0)
   const [covers, setCovers] = useState<Record<string, string>>({})
   const [query, setQuery] = useState('')
   const [view, setView] = useState<View>('library')
@@ -107,38 +109,49 @@ export default function App() {
     finally { setBusy(false) }
   }
 
-  async function openComic(comic: ComicFile) {
-    setBusy(true); setLoadingLabel('Reading comic directory from Filen…'); setError('')
-    setActiveComic(comic); setComicTitle(comic.name); setCbzPages([]); setPages([])
+  async function openSource(name: string, size: number, read: (position: number, length: number) => Promise<Uint8Array>, loadFull: (onProgress?: (loaded: number) => void) => Promise<Blob>, sourcePath: string) {
+    setBusy(true); setLoadingLabel('Reading comic directory…'); setError('')
+    setActiveComic({ name, path: sourcePath, size }); setComicTitle(name); setCbzPages([]); setPages([])
     try {
-      if (/\.cbz$/i.test(comic.name)) {
-        const read = (position: number, length: number) => readComicRange(comic.path, position, length)
-        const entries = await indexCbz(comic.size, read)
+      if (/\.cbz$/i.test(name)) {
+        const entries = await indexCbz(size, read)
         setLoadingLabel('Loading first page…')
         const first = await readCbzPage(entries[0], read)
         const urls = Array(entries.length).fill('') as string[]
         urls[0] = URL.createObjectURL(first)
         setCbzPages(entries); setPages(urls); setPage(0); setView('reader')
       } else {
-        setLoadingLabel('Downloading CBR archive…')
-        const { readComic } = await import('./filen')
-        const blob = await readComic(comic.path)
+        setLoadingLabel('Reading CBR archive… 0%')
+        const blob = await loadFull(loaded => setLoadingLabel('Reading CBR archive… ' + Math.min(100, Math.round(loaded / Math.max(1, size) * 100)) + '%'))
         setLoadingLabel('Extracting CBR pages…')
         const { unpackComic } = await import('./archive')
-        const urls = await unpackComic(blob, comic.name)
-        if (urls[0]) {
-          try {
-            const coverBlob = await fetch(urls[0]).then(response => response.blob())
-            await saveCachedCover(coverCacheKey(comic.path, comic.size), coverBlob)
-            setCovers(current => ({ ...current, [comic.path]: URL.createObjectURL(coverBlob) }))
-          } catch { /* Cover generation must not block opening the comic. */ }
-        }
+        const urls = await unpackComic(blob, name)
         setCbzPages([]); setPages(urls); setPage(0); setView('reader')
       }
-    } catch (e) {
-      setActiveComic(null)
-      setError(msg(e))
-    } finally { setBusy(false); setLoadingLabel('') }
+    } catch (e) { setActiveComic(null); setError(msg(e)) }
+    finally { setBusy(false); setLoadingLabel('') }
+  }
+
+  async function openComic(comic: ComicFile) {
+    const read = (position: number, length: number) => readComicRange(comic.path, position, length)
+    const loadFull = async (onProgress?: (loaded: number) => void) => {
+      const { readComic } = await import('./filen')
+      return readComic(comic.path, comic.size, onProgress)
+    }
+    await openSource(comic.name, comic.size, read, loadFull, 'filen:' + comic.path)
+  }
+
+  async function openLocalComic(file: File) {
+    const read = async (position: number, length: number) => new Uint8Array(await file.slice(position, position + length).arrayBuffer())
+    const loadFull = async (onProgress?: (loaded: number) => void) => { onProgress?.(file.size); return file }
+    await openSource(file.name, file.size, read, loadFull, 'local:' + file.name + ':' + file.lastModified)
+  }
+
+  function addLocalComics(files: FileList | null) {
+    if (!files) return
+    const accepted = Array.from(files).filter(file => /\.(cbz|cbr)$/i.test(file.name))
+    setLocalComics(current => [...current.filter(old => !accepted.some(file => file.name === old.name && file.size === old.size && file.lastModified === old.lastModified)), ...accepted])
+    setLocalInputKey(key => key + 1); setError('')
   }
 
   useEffect(() => {
@@ -206,17 +219,17 @@ export default function App() {
   return <main className="app-shell">
     {view === 'library' ? <>
       <header className="topbar"><div className="brand compact"><div className="brand-icon"><BookOpen /></div><div><h1>Filen Comics</h1><p>Connected to Filen</p></div></div><button className="icon-btn" onClick={logout}><LogOut /></button></header>
-      <section className="library-head"><div><span className="eyebrow">YOUR LIBRARY</span><h2>Comics</h2><p className="muted">Browse your Filen folders and open a book.</p></div><div className="count"><strong>{comics.length}</strong><span>in this folder</span></div></section>
+      <section className="library-head"><div><span className="eyebrow">YOUR LIBRARY</span><h2>Comics</h2><p className="muted">Browse Filen or open comics stored on this device.</p></div><div className="count"><strong>{comics.length}</strong><span>in this folder</span></div></section>
       <div className="pathbar"><button className="crumb" onClick={() => refresh('/')}>Filen Drive</button>{crumbs.map((crumb, i) => <span className="crumb-wrap" key={i}><span className="slash">/</span><button className="crumb" onClick={() => refresh('/' + crumbs.slice(0, i + 1).join('/'))}>{crumb}</button></span>)}</div>
-      <div className="toolbar"><div className="search"><Search /><input placeholder="Search this folder" value={query} onChange={e => setQuery(e.target.value)} /></div><button className="refresh" onClick={() => refresh()} disabled={busy}>Refresh</button></div>
+      <div className="toolbar"><div className="search"><Search /><input placeholder="Search this folder" value={query} onChange={e => setQuery(e.target.value)} /></div><button className="refresh" onClick={() => refresh()} disabled={busy}>Refresh</button><label className="local-add"><FilePlus size={16}/> Open local<input key={localInputKey} type="file" accept=".cbz,.cbr,application/zip,application/x-rar-compressed" multiple onChange={e => addLocalComics(e.target.files)} /></label></div>
       {error && <p className="error">{error}</p>}
       {busy && <div className="loading">{loadingLabel || 'Loading Filen folder…'}</div>}
-      {folders.length > 0 && <section className="folder-grid">{folders.map(folder => <button className="folder-card" key={folder} onClick={() => refresh(path === '/' ? '/' + folder : path + '/' + folder)}><Folder /><span>{folder}</span><ChevronRight /></button>)}</section>}
+      {localComics.length > 0 && <><h3 className="section-label">On this device</h3><section className="comic-grid">{localComics.map((file, i) => <button className="comic-card" key={file.name + file.size + file.lastModified + i} onClick={() => openLocalComic(file)}><div className="cover"><BookOpen/><span>{file.name.toLowerCase().endsWith('.cbr') ? 'CBR' : 'CBZ'}</span></div><strong>{file.name.replace(/\.(cbz|cbr)$/i, '')}</strong><small>{size(file.size)} · Local</small></button>)}</section></>}{folders.length > 0 && <section className="folder-grid">{folders.map(folder => <button className="folder-card" key={folder} onClick={() => refresh(path === '/' ? '/' + folder : path + '/' + folder)}><Folder /><span>{folder}</span><ChevronRight /></button>)}</section>}
       <section className="comic-grid">{visible.map(comic => <button className="comic-card" key={comic.path} onClick={() => openComic(comic)}>
         <div className="cover">{covers[comic.path] ? <img src={covers[comic.path]} alt="" loading="lazy" /> : <><BookOpen /><span>{comic.name.toLowerCase().endsWith('.cbr') ? 'CBR' : 'CBZ'}</span></>}</div>
         <strong>{comic.name.replace(/\.(cbz|cbr)$/i, '')}</strong><small>{size(comic.size)}</small>
       </button>)}</section>
-      {!busy && !folders.length && !visible.length && <div className="empty"><Cloud /><h3>No comics in this folder</h3><p>Open a folder or add CBZ/CBR files to Filen.</p></div>}
+      {!busy && !folders.length && !visible.length && <div className="empty"><Cloud /><h3>No comics in this folder</h3><p>Open a folder in Filen or use Open local to read a CBZ/CBR from this device.</p></div>}
     </> : <section className="reader">
       <header className="reader-bar"><button className="icon-btn" onClick={closeReader}><X /></button><div className="reader-name">{comicTitle}</div><span className="page-count">{page + 1} / {pageCount}</span></header>
       <div className="page-stage" onTouchStart={e => { (window as any).__touchX = e.touches[0].clientX }} onTouchEnd={e => { const d = e.changedTouches[0].clientX - (window as any).__touchX; if (Math.abs(d) > 45) setPage(p => Math.max(0, Math.min(pageCount - 1, p + (d < 0 ? 1 : -1)))) }}>
