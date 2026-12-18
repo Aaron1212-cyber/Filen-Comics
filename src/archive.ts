@@ -1,4 +1,4 @@
-import { Archive } from 'libarchive.js/main.js'
+import { Archive } from 'libarchive.js'
 Archive.init({ workerUrl: '/vendor/libarchive/worker-bundle.js' })
 function naturalCompare(a:string,b:string){return a.localeCompare(b,undefined,{numeric:true,sensitivity:'base'})}
 function collectImages(node:any,prefix=''):Array<{name:string;file:any}> {
