@@ -29,6 +29,7 @@ export default function App() {
   const [activeComic, setActiveComic] = useState<ComicFile | null>(null)
   const [cbzPages, setCbzPages] = useState<ZipPage[]>([])
   const pageRequests = useRef(new Map<number, Promise<void>>())
+  const activeRangeReader = useRef<((position: number, length: number) => Promise<Uint8Array>) | null>(null)
   const pagesRef = useRef<string[]>([])
   const activeComicRef = useRef<ComicFile | null>(null)
   const viewRef = useRef<View>('library')
@@ -111,6 +112,7 @@ export default function App() {
 
   async function openSource(name: string, size: number, read: (position: number, length: number) => Promise<Uint8Array>, loadFull: (onProgress?: (loaded: number) => void) => Promise<Blob>, sourcePath: string) {
     setBusy(true); setLoadingLabel('Reading comic directory…'); setError('')
+    activeRangeReader.current = read
     setActiveComic({ name, path: sourcePath, size }); setComicTitle(name); setCbzPages([]); setPages([])
     try {
       if (/\.cbz$/i.test(name)) {
@@ -156,7 +158,7 @@ export default function App() {
 
   useEffect(() => {
     if (view !== 'reader' || !activeComic || !cbzPages.length) return
-    const read = (position: number, length: number) => readComicRange(activeComic.path, position, length)
+    const read = activeRangeReader.current || ((position: number, length: number) => readComicRange(activeComic.path, position, length))
     const targets = [page + 1, page + 2, page + 3].filter(i => i < cbzPages.length)
     for (const index of targets) {
       if (pagesRef.current[index] || pageRequests.current.has(index)) continue
@@ -175,7 +177,7 @@ export default function App() {
   function closeReader() {
     pages.filter(Boolean).forEach(URL.revokeObjectURL)
     setPages([]); setCbzPages([]); setActiveComic(null); setPage(0); setView('library')
-    pageRequests.current.clear()
+    pageRequests.current.clear(); activeRangeReader.current = null
   }
   async function logout() {
     closeReader()
