@@ -71,9 +71,18 @@ export async function readComicRange(path: string, position: number, length: num
   const result = await getFilen().fs().read({ path, position, length })
   return new Uint8Array(result as Uint8Array).subarray(0, length)
 }
-export async function readComic(path: string): Promise<Blob> {
-  const bytes = await getFilen().fs().readFile({ path })
-  return new Blob([bytes as BlobPart], { type: 'application/octet-stream' })
+export async function readComic(path: string, size: number, onProgress?: (loaded: number) => void): Promise<Blob> {
+  const chunkSize = 4 * 1024 * 1024
+  const chunks: Uint8Array[] = []
+  let loaded = 0
+  while (loaded < size) {
+    const length = Math.min(chunkSize, size - loaded)
+    const chunk = await readComicRange(path, loaded, length)
+    if (!chunk.length) throw new Error('Filen returned an empty CBR download at ' + loaded + ' bytes of ' + size + '.')
+    if (chunk.length !== length) throw new Error('CBR download stopped early at ' + (loaded + chunk.length) + ' of ' + size + ' bytes. Try again or open the original file locally.')
+    chunks.push(chunk); loaded += chunk.length; onProgress?.(loaded)
+  }
+  return new Blob(chunks, { type: 'application/octet-stream' })
 }
 export function disconnectFilen() {
   client = null
