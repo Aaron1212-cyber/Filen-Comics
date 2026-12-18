@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { BookOpen, ChevronLeft, ChevronRight, Cloud, Folder, LogOut, Search, X, FilePlus } from 'lucide-react'
+import { BookOpen, ChevronLeft, ChevronRight, Cloud, Folder, LogOut, Search, X, FilePlus, Bookmark } from 'lucide-react'
 import type { ComicFile } from './filen'
 import { coverCacheKey, getCachedCover, indexCbz, readCbzPage, saveCachedCover, type ZipPage } from './archive'
 import { readComicRange } from './filen'
 
 type View = 'library' | 'reader'
+type ComicBookmarks = Record<string, { page: number; total: number; title: string; updatedAt: number }>
+const BOOKMARKS_KEY = 'filen-comics-bookmarks-v1'
+function loadBookmarks(): ComicBookmarks { try { return JSON.parse(localStorage.getItem(BOOKMARKS_KEY) || '{}') } catch { return {} } }
+function saveBookmarks(value: ComicBookmarks) { localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(value)) }
 export default function App() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -18,6 +22,7 @@ export default function App() {
   const [folders, setFolders] = useState<string[]>([])
   const [comics, setComics] = useState<ComicFile[]>([])
   const [localComics, setLocalComics] = useState<File[]>([])
+  const [bookmarks, setBookmarks] = useState<ComicBookmarks>(() => loadBookmarks())
   const [localInputKey, setLocalInputKey] = useState(0)
   const [covers, setCovers] = useState<Record<string, string>>({})
   const [query, setQuery] = useState('')
@@ -118,17 +123,19 @@ export default function App() {
       if (/\.cbz$/i.test(name)) {
         const entries = await indexCbz(size, read)
         setLoadingLabel('Loading first page…')
-        const first = await readCbzPage(entries[0], read)
+        const savedPage = Math.min(bookmarks[sourcePath]?.page ?? 0, entries.length - 1)
+        const first = await readCbzPage(entries[savedPage], read)
         const urls = Array(entries.length).fill('') as string[]
-        urls[0] = URL.createObjectURL(first)
-        setCbzPages(entries); setPages(urls); setPage(0); setView('reader')
+        urls[savedPage] = URL.createObjectURL(first)
+        setCbzPages(entries); setPages(urls); setPage(savedPage); setView('reader')
       } else {
         setLoadingLabel('Reading CBR archive… 0%')
         const blob = await loadFull(loaded => setLoadingLabel('Reading CBR archive… ' + Math.min(100, Math.round(loaded / Math.max(1, size) * 100)) + '%'))
         setLoadingLabel('Extracting CBR pages…')
         const { unpackComic } = await import('./archive')
         const urls = await unpackComic(blob, name)
-        setCbzPages([]); setPages(urls); setPage(0); setView('reader')
+        const savedPage = Math.min(bookmarks[sourcePath]?.page ?? 0, urls.length - 1)
+        setCbzPages([]); setPages(urls); setPage(Math.max(0, savedPage)); setView('reader')
       }
     } catch (e) { setActiveComic(null); setError(msg(e)) }
     finally { setBusy(false); setLoadingLabel('') }
@@ -173,6 +180,12 @@ export default function App() {
       pageRequests.current.set(index, request)
     }
   }, [view, activeComic, cbzPages, page])
+
+  function bookmarkCurrentPage() {
+    if (!activeComic) return
+    const next = { ...bookmarks, [activeComic.path]: { page, total: pageCount, title: activeComic.name, updatedAt: Date.now() } }
+    setBookmarks(next); saveBookmarks(next)
+  }
 
   function closeReader() {
     pages.filter(Boolean).forEach(URL.revokeObjectURL)
@@ -226,14 +239,14 @@ export default function App() {
       <div className="toolbar"><div className="search"><Search /><input placeholder="Search this folder" value={query} onChange={e => setQuery(e.target.value)} /></div><button className="refresh" onClick={() => refresh()} disabled={busy}>Refresh</button><label className="local-add"><FilePlus size={16}/> Open local<input key={localInputKey} type="file" accept=".cbz,.cbr,application/zip,application/x-rar-compressed" multiple onChange={e => addLocalComics(e.target.files)} /></label></div>
       {error && <p className="error">{error}</p>}
       {busy && <div className="loading">{loadingLabel || 'Loading Filen folder…'}</div>}
-      {localComics.length > 0 && <><h3 className="section-label">On this device</h3><section className="comic-grid">{localComics.map((file, i) => <button className="comic-card" key={file.name + file.size + file.lastModified + i} onClick={() => openLocalComic(file)}><div className="cover"><BookOpen/><span>{file.name.toLowerCase().endsWith('.cbr') ? 'CBR' : 'CBZ'}</span></div><strong>{file.name.replace(/\.(cbz|cbr)$/i, '')}</strong><small>{size(file.size)} · Local</small></button>)}</section></>}{folders.length > 0 && <section className="folder-grid">{folders.map(folder => <button className="folder-card" key={folder} onClick={() => refresh(path === '/' ? '/' + folder : path + '/' + folder)}><Folder /><span>{folder}</span><ChevronRight /></button>)}</section>}
+      {localComics.length > 0 && <><h3 className="section-label">On this device</h3><section className="comic-grid">{localComics.map((file, i) => <button className="comic-card" key={file.name + file.size + file.lastModified + i} onClick={() => openLocalComic(file)}><div className="cover"><BookOpen/><span>{file.name.toLowerCase().endsWith('.cbr') ? 'CBR' : 'CBZ'}</span></div><strong>{file.name.replace(/\.(cbz|cbr)$/i, '')}</strong><small>{size(file.size)} · Local{bookmarks['local:' + file.name + ':' + file.lastModified] ? ' · Page ' + (bookmarks['local:' + file.name + ':' + file.lastModified].page + 1) + ' saved' : ''}</small></button>)}</section></>}{folders.length > 0 && <section className="folder-grid">{folders.map(folder => <button className="folder-card" key={folder} onClick={() => refresh(path === '/' ? '/' + folder : path + '/' + folder)}><Folder /><span>{folder}</span><ChevronRight /></button>)}</section>}
       <section className="comic-grid">{visible.map(comic => <button className="comic-card" key={comic.path} onClick={() => openComic(comic)}>
         <div className="cover">{covers[comic.path] ? <img src={covers[comic.path]} alt="" loading="lazy" /> : <><BookOpen /><span>{comic.name.toLowerCase().endsWith('.cbr') ? 'CBR' : 'CBZ'}</span></>}</div>
-        <strong>{comic.name.replace(/\.(cbz|cbr)$/i, '')}</strong><small>{size(comic.size)}</small>
+        <strong>{comic.name.replace(/\.(cbz|cbr)$/i, '')}</strong><small>{size(comic.size)}{bookmarks['filen:' + comic.path] ? ' · Page ' + (bookmarks['filen:' + comic.path].page + 1) + ' saved' : ''}</small>
       </button>)}</section>
       {!busy && !folders.length && !visible.length && <div className="empty"><Cloud /><h3>No comics in this folder</h3><p>Open a folder in Filen or use Open local to read a CBZ/CBR from this device.</p></div>}
     </> : <section className="reader">
-      <header className="reader-bar"><button className="icon-btn" onClick={closeReader}><X /></button><div className="reader-name">{comicTitle}</div><span className="page-count">{page + 1} / {pageCount}</span></header>
+      <header className="reader-bar"><button className="icon-btn" onClick={closeReader}><X /></button><div className="reader-name">{comicTitle}</div><span className="page-count">{page + 1} / {pageCount}</span><button className={'bookmark-btn' + (bookmarks[activeComic?.path || '']?.page === page ? ' saved' : '')} onClick={bookmarkCurrentPage} title="Bookmark this page"><Bookmark size={17}/><span>Bookmark</span></button></header>
       <div className="page-stage" onTouchStart={e => { (window as any).__touchX = e.touches[0].clientX }} onTouchEnd={e => { const d = e.changedTouches[0].clientX - (window as any).__touchX; if (Math.abs(d) > 45) setPage(p => Math.max(0, Math.min(pageCount - 1, p + (d < 0 ? 1 : -1)))) }}>
         <button className="page-arrow left" onClick={() => setPage(p => Math.max(0, p - 1))} disabled={page === 0}><ChevronLeft /></button>
         {pages[page] ? <img src={pages[page]} alt={`Page ${page + 1}`} /> : <div className="page-loading">Loading page {page + 1}…</div>}
