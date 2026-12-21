@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { BookOpen, ChevronLeft, ChevronRight, Cloud, Folder, LogOut, Search, X, FilePlus, Bookmark } from 'lucide-react'
+import { BookOpen, ChevronLeft, ChevronRight, Cloud, Folder, LogOut, Search, X, FilePlus, Bookmark, Trash2 } from 'lucide-react'
 import type { ComicFile } from './filen'
 import { coverCacheKey, getCachedCover, indexCbz, readCbzPage, saveCachedCover, type ZipPage } from './archive'
 import { readComicRange } from './filen'
+import { listLocalComics, removeLocalComic, saveLocalComic } from './localLibrary'
 
 type View = 'library' | 'reader'
 type ComicBookmarks = Record<string, { page: number; total: number; title: string; updatedAt: number }>
@@ -22,6 +23,8 @@ export default function App() {
   const [folders, setFolders] = useState<string[]>([])
   const [comics, setComics] = useState<ComicFile[]>([])
   const [localComics, setLocalComics] = useState<File[]>([])
+  const [localLibraryLoading, setLocalLibraryLoading] = useState(true)
+  const [savingLocal, setSavingLocal] = useState(false)
   const [bookmarks, setBookmarks] = useState<ComicBookmarks>(() => loadBookmarks())
   const [localInputKey, setLocalInputKey] = useState(0)
   const [covers, setCovers] = useState<Record<string, string>>({})
@@ -47,6 +50,7 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false
+    void listLocalComics().then(files => { if (!cancelled) setLocalComics(files) }).catch(e => { if (!cancelled) setError('Could not restore local comics: ' + msg(e)) }).finally(() => { if (!cancelled) setLocalLibraryLoading(false) })
     const restore = async () => {
       try {
         const { restoreFilenSession } = await import('./filen')
@@ -159,11 +163,22 @@ export default function App() {
     await openSource(file.name, file.size, read, loadFull, 'local:' + file.name + ':' + file.lastModified)
   }
 
-  function addLocalComics(files: FileList | null) {
+  async function addLocalComics(files: FileList | null) {
     if (!files) return
     const accepted = Array.from(files).filter(file => /\.(cbz|cbr)$/i.test(file.name))
-    setLocalComics(current => [...current.filter(old => !accepted.some(file => file.name === old.name && file.size === old.size && file.lastModified === old.lastModified)), ...accepted])
-    setLocalInputKey(key => key + 1); setError('')
+    if (!accepted.length) { setError('Choose a CBZ or CBR comic file.'); return }
+    setSavingLocal(true); setError('')
+    try {
+      for (const file of accepted) await saveLocalComic(file)
+      setLocalComics(await listLocalComics())
+    } catch (e) { setError('Could not save local comic in this browser: ' + msg(e) + ' Make sure Safari website storage is available.') }
+    finally { setSavingLocal(false); setLocalInputKey(key => key + 1) }
+  }
+
+  async function deleteSavedLocalComic(file: File) {
+    if (!window.confirm('Remove ' + file.name + ' from this website? The original file on your device will not be touched.')) return
+    try { await removeLocalComic(file); setLocalComics(await listLocalComics()) }
+    catch (e) { setError('Could not remove saved comic: ' + msg(e)) }
   }
 
   useEffect(() => {
@@ -247,7 +262,7 @@ export default function App() {
       <div className="toolbar"><div className="search"><Search /><input placeholder="Search this folder" value={query} onChange={e => setQuery(e.target.value)} /></div><button className="refresh" onClick={() => refresh()} disabled={busy}>Refresh</button><label className="local-add"><FilePlus size={16}/> Open local<input key={localInputKey} type="file" accept="*/*" multiple onChange={e => addLocalComics(e.target.files)} /></label></div>
       {error && <p className="error">{error}</p>}
       {busy && <div className="loading">{loadingLabel || 'Loading Filen folder…'}</div>}
-      {localComics.length > 0 && <><h3 className="section-label">On this device</h3><section className="comic-grid">{localComics.map((file, i) => <button className="comic-card" key={file.name + file.size + file.lastModified + i} onClick={() => openLocalComic(file)}><div className="cover"><BookOpen/><span>{file.name.toLowerCase().endsWith('.cbr') ? 'CBR' : 'CBZ'}</span></div><strong>{file.name.replace(/\.(cbz|cbr)$/i, '')}</strong><small>{size(file.size)} · Local{bookmarks['local:' + file.name + ':' + file.lastModified] ? ' · Page ' + (bookmarks['local:' + file.name + ':' + file.lastModified].page + 1) + ' saved' : ''}</small></button>)}</section></>}{folders.length > 0 && <section className="folder-grid">{folders.map(folder => <button className="folder-card" key={folder} onClick={() => refresh(path === '/' ? '/' + folder : path + '/' + folder)}><Folder /><span>{folder}</span><ChevronRight /></button>)}</section>}
+      {<><h3 className="section-label">Saved on this website</h3><p className="storage-note">Local comics are kept in this browser on this device. Removing one here never deletes the original file.</p>{(localLibraryLoading || savingLocal) && <div className="loading">{savingLocal ? 'Saving comic to this website…' : 'Restoring saved comics…'}</div>}<section className="comic-grid">{localComics.map((file, i) => <div className="local-comic-item" key={file.name + file.size + file.lastModified + i}><button className="comic-card" onClick={() => openLocalComic(file)}><div className="cover"><BookOpen/><span>{file.name.toLowerCase().endsWith('.cbr') ? 'CBR' : 'CBZ'}</span></div><strong>{file.name.replace(/\.(cbz|cbr)$/i, '')}</strong><small>{size(file.size)} · Saved locally{bookmarks['local:' + file.name + ':' + file.lastModified] ? ' · Page ' + (bookmarks['local:' + file.name + ':' + file.lastModified].page + 1) + ' saved' : ''}</small></button><button className="remove-local" title="Remove from website only" aria-label={'Remove ' + file.name + ' from website'} onClick={() => deleteSavedLocalComic(file)}><Trash2 size={15}/><span>Remove</span></button></div>)}</section></>}{folders.length > 0 && <section className="folder-grid">{folders.map(folder => <button className="folder-card" key={folder} onClick={() => refresh(path === '/' ? '/' + folder : path + '/' + folder)}><Folder /><span>{folder}</span><ChevronRight /></button>)}</section>}
       <section className="comic-grid">{visible.map(comic => <button className="comic-card" key={comic.path} onClick={() => openComic(comic)}>
         <div className="cover">{covers[comic.path] ? <img src={covers[comic.path]} alt="" loading="lazy" /> : <><BookOpen /><span>{comic.name.toLowerCase().endsWith('.cbr') ? 'CBR' : 'CBZ'}</span></>}</div>
         <strong>{comic.name.replace(/\.(cbz|cbr)$/i, '')}</strong><small>{size(comic.size)}{bookmarks['filen:' + comic.path] ? ' · Page ' + (bookmarks['filen:' + comic.path].page + 1) + ' saved' : ''}</small>
