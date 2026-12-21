@@ -199,19 +199,6 @@ export default function App() {
     }
   }, [view, activeComic, cbzPages, page])
 
-  useEffect(() => {
-    if (view !== 'reader' || !activeComic || pageCount < 1) return
-    const key = activeComic.path
-    const progress = { page, total: pageCount, title: activeComic.name, updatedAt: Date.now() }
-    setBookmarks(current => {
-      const previous = current[key]
-      if (previous?.page === page && previous.total === pageCount) return current
-      const next = { ...current, [key]: progress }
-      saveBookmarks(next)
-      return next
-    })
-  }, [view, activeComic, page, pageCount])
-
   function bookmarkCurrentPage() {
     if (!activeComic) return
     const next = { ...bookmarks, [activeComic.path]: { page, total: pageCount, title: activeComic.name, updatedAt: Date.now() } }
@@ -232,6 +219,20 @@ export default function App() {
   }
 
   const pageCount = pages.length
+
+  useEffect(() => {
+    if (view !== 'reader' || !activeComic || pageCount < 1) return
+    const key = activeComic.path
+    const progress = { page, total: pageCount, title: activeComic.name, updatedAt: Date.now() }
+    setBookmarks(current => {
+      const previous = current[key]
+      if (previous?.page === page && previous.total === pageCount) return current
+      const next = { ...current, [key]: progress }
+      saveBookmarks(next)
+      return next
+    })
+  }, [view, activeComic, page, pageCount])
+
   function scrollToPage(index: number) {
     const target = Math.max(0, Math.min(pageCount - 1, index))
     pageStageRef.current?.querySelector<HTMLElement>(`[data-page="${target}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
