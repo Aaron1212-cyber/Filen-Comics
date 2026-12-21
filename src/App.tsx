@@ -284,7 +284,7 @@ export default function App() {
       </button>)}</section>
       {!busy && !folders.length && !visible.length && <div className="empty"><Cloud /><h3>No comics in this folder</h3><p>Open a folder in Filen or use Open local to read a CBZ/CBR from this device.</p></div>}
     </> : <section className={"reader" + (immersive ? " immersive" : "")}>
-      <header className="reader-bar"><button className="icon-btn" onClick={closeReader}><X /></button><div className="reader-name">{comicTitle}</div><span className="page-count">{page + 1} / {pageCount}</span><button className={'bookmark-btn' + (bookmarks[activeComic?.path || '']?.page === page ? ' saved' : '')} onClick={bookmarkCurrentPage} title="Bookmark this page"><Bookmark size={17}/><span>Bookmark</span></button></header>
+      <header className="reader-bar"><button className="icon-btn" onClick={closeReader}><X /></button><div className="reader-name">{comicTitle}</div><span className="page-count">{page + 1} / {pageCount}</span><button className="reader-mode-btn" onClick={() => setImmersive(value => !value)} title={immersive ? "Exit full screen" : "Enter full screen"} aria-label={immersive ? "Exit full screen" : "Enter full screen"}>{immersive ? <Minimize2 size={17}/> : <Maximize2 size={17}/>}</button><button className={'bookmark-btn' + (bookmarks[activeComic?.path || '']?.page === page ? ' saved' : '')} onClick={bookmarkCurrentPage} title="Bookmark this page"><Bookmark size={17}/><span>Bookmark</span></button></header>
       <div className="page-stage" ref={pageStageRef} onScroll={e => {
         const root = e.currentTarget
         const marker = Array.from(root.querySelectorAll<HTMLElement>('[data-page]')).find(el => el.getBoundingClientRect().bottom > root.getBoundingClientRect().top + 80)
