@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { BookOpen, ChevronLeft, ChevronRight, Cloud, Folder, LogOut, Search, X, FilePlus, Bookmark, Trash2 } from 'lucide-react'
+import { BookOpen, ChevronLeft, ChevronRight, Cloud, Folder, LogOut, Search, X, FilePlus, Bookmark, Trash2, Maximize2, Minimize2 } from 'lucide-react'
 import type { ComicFile } from './filen'
 import { coverCacheKey, getCachedCover, indexCbz, readCbzPage, saveCachedCover, type ZipPage } from './archive'
 import { readComicRange } from './filen'
@@ -30,6 +30,7 @@ export default function App() {
   const [covers, setCovers] = useState<Record<string, string>>({})
   const [query, setQuery] = useState('')
   const [view, setView] = useState<View>('library')
+  const [immersive, setImmersive] = useState(false)
   const [pages, setPages] = useState<string[]>([])
   const [page, setPage] = useState(0)
   const [comicTitle, setComicTitle] = useState('')
@@ -207,7 +208,7 @@ export default function App() {
 
   function closeReader() {
     pages.filter(Boolean).forEach(URL.revokeObjectURL)
-    setPages([]); setCbzPages([]); setActiveComic(null); setPage(0); setView('library')
+    setPages([]); setCbzPages([]); setActiveComic(null); setPage(0); setImmersive(false); setView('library')
     pageRequests.current.clear(); activeRangeReader.current = null
   }
   async function logout() {
@@ -282,7 +283,7 @@ export default function App() {
         <strong>{comic.name.replace(/\.(cbz|cbr)$/i, '')}</strong><small>{size(comic.size)}{bookmarks['filen:' + comic.path] ? ' · Page ' + (bookmarks['filen:' + comic.path].page + 1) + ' saved' : ''}</small>
       </button>)}</section>
       {!busy && !folders.length && !visible.length && <div className="empty"><Cloud /><h3>No comics in this folder</h3><p>Open a folder in Filen or use Open local to read a CBZ/CBR from this device.</p></div>}
-    </> : <section className="reader">
+    </> : <section className={"reader" + (immersive ? " immersive" : "")}>
       <header className="reader-bar"><button className="icon-btn" onClick={closeReader}><X /></button><div className="reader-name">{comicTitle}</div><span className="page-count">{page + 1} / {pageCount}</span><button className={'bookmark-btn' + (bookmarks[activeComic?.path || '']?.page === page ? ' saved' : '')} onClick={bookmarkCurrentPage} title="Bookmark this page"><Bookmark size={17}/><span>Bookmark</span></button></header>
       <div className="page-stage" ref={pageStageRef} onScroll={e => {
         const root = e.currentTarget
@@ -293,6 +294,7 @@ export default function App() {
           {url ? <img src={url} alt={`Page ${index + 1}`} draggable={false} /> : <div className="page-placeholder"><span>Loading page {index + 1}…</span></div>}
         </div>)}
       </div>
+      {immersive && <button className="immersive-exit" onClick={() => setImmersive(false)} aria-label="Show reader controls"><Minimize2 size={17}/><span>Show controls</span></button>}
       <footer className="reader-footer"><input aria-label="Page" type="range" min="0" max={Math.max(0, pageCount - 1)} value={page} onChange={e => scrollToPage(Number(e.target.value))} /><div><button onClick={() => scrollToPage(page - 1)} disabled={page === 0}>Previous page</button><button onClick={() => scrollToPage(page + 1)} disabled={page === pageCount - 1}>Next page</button></div></footer>
     </section>}
   </main>
