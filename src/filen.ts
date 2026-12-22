@@ -95,3 +95,14 @@ export function disconnectFilen() {
   client = null
   localStorage.removeItem(SESSION_KEY)
 }
+
+
+/** Upload a browser File directly to Filen; the archive never passes through Vercel. */
+export async function uploadComicFile(file: File, folderPath: string) {
+  const sdk = getFilen()
+  const parent = await sdk.fs().pathToItemUUID({ path: folderPath, type: 'directory' })
+  if (!parent) throw new Error('Could not find the destination Filen folder.')
+  const uploaded = await sdk.cloud().uploadWebFile({ file, parent })
+  await sdk.fs().readdir({ path: folderPath })
+  return uploaded
+}
