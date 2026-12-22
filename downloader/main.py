@@ -27,7 +27,7 @@ app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(ALLOWED_ORIGINS),
-    allow_origin_regex=r"https://filen-comics-[a-z0-9-]+-aaronruppe7-2516s-projects\\.vercel\\.app",
+    allow_origin_regex=r"https://filen-comics-[a-z0-9-]+-aaronruppe7-2516s-projects\.vercel\.app",
     allow_methods=["GET"],
     allow_headers=["*"],
     expose_headers=["Content-Disposition"],
