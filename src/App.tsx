@@ -34,6 +34,8 @@ export default function App() {
   const [downloadResults, setDownloadResults] = useState<ComicSearchResult[]>([])
   const [searchingDownloads, setSearchingDownloads] = useState(false)
   const [downloadingComic, setDownloadingComic] = useState<string | null>(null)
+  const [downloadProgress, setDownloadProgress] = useState<number | null>(null)
+  const [downloadPhase, setDownloadPhase] = useState('')
   const [downloadDestination, setDownloadDestination] = useState<'filen' | 'device'>('filen')
   const downloaderUrl = (((import.meta as any).env?.VITE_DOWNLOADER_URL as string | undefined) || '').replace(/\/$/, '')
   const [view, setView] = useState<View>('library')
@@ -136,24 +138,42 @@ export default function App() {
 
   async function downloadExternalComic(result: ComicSearchResult) {
     if (!downloaderUrl || downloadingComic) return
-    setDownloadingComic(result.url); setError('')
+    setDownloadingComic(result.url); setDownloadProgress(0); setDownloadPhase('Connecting to download host…'); setError('')
     try {
       const response = await fetch(`${downloaderUrl}/api/download?post_url=${encodeURIComponent(result.url)}`)
       if (!response.ok) throw new Error((await response.json().catch(() => null))?.detail || 'Comic download failed.')
-      const blob = await response.blob()
       const disposition = response.headers.get('content-disposition') || ''
       const match = disposition.match(/filename="?([^";]+)"?/i)
       const safeFallback = result.title.replace(/[\\/:*?"<>|]/g, '').trim() + '.cbz'
+      const total = Number(response.headers.get('content-length')) || 0
+      const reader = response.body?.getReader()
+      if (!reader) throw new Error('Your browser could not read the download stream.')
+      const chunks: Uint8Array[] = []
+      let received = 0
+      setDownloadPhase('Downloading comic…')
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        if (value) {
+          chunks.push(value)
+          received += value.length
+          setDownloadProgress(total > 0 ? Math.min(99, Math.round(received / total * 100)) : null)
+        }
+      }
+      const blob = new Blob(chunks, { type: 'application/octet-stream' })
       const file = new File([blob], match?.[1] || safeFallback, { type: 'application/octet-stream' })
       if (downloadDestination === 'filen') {
+        setDownloadPhase('Uploading to Filen…'); setDownloadProgress(null)
         const { uploadComicFile } = await import('./filen')
         await uploadComicFile(file, path)
+        setDownloadPhase('Refreshing Filen…')
         await refresh(path)
       } else {
+        setDownloadProgress(100); setDownloadPhase('Preparing device download…')
         saveBlobToDevice(blob, file.name)
       }
     } catch (e) { setError((downloadDestination === 'filen' ? 'Could not save comic to Filen: ' : 'Could not save comic to your device: ') + msg(e)) }
-    finally { setDownloadingComic(null) }
+    finally { setDownloadingComic(null); setDownloadProgress(null); setDownloadPhase('') }
   }
 
   async function login(e: React.FormEvent) {
@@ -338,7 +358,7 @@ export default function App() {
           <button className="primary" type="submit" disabled={!downloaderUrl || searchingDownloads || downloadQuery.trim().length < 2}>{searchingDownloads ? 'Searching…' : 'Search'}</button>
         </form>
         {!downloaderUrl && <p className="muted download-hint">Render downloader is not connected yet.</p>}
-        {downloadResults.length > 0 && <div className="download-results">{downloadResults.map(result => <div className="download-result" key={result.url}><span>{result.title}</span><button onClick={() => downloadExternalComic(result)} disabled={!!downloadingComic}>{downloadingComic === result.url ? 'Downloading…' : downloadDestination === 'filen' ? 'Save to Filen' : 'Download to device'}</button></div>)}</div>}
+        {downloadResults.length > 0 && <div className="download-results">{downloadResults.map(result => <div className="download-result" key={result.url}><span>{result.title}</span><button onClick={() => downloadExternalComic(result)} disabled={!!downloadingComic}>{downloadingComic === result.url ? (downloadProgress === null ? downloadPhase : `Downloading ${downloadProgress}%`) : downloadDestination === 'filen' ? 'Save to Filen' : 'Download to device'}</button></div>)}</div>}
       </section>
       {error && <p className="error">{error}</p>}
       {busy && <div className="loading">{loadingLabel || 'Loading Filen folder…'}</div>}
