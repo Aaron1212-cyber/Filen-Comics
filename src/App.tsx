@@ -34,7 +34,7 @@ export default function App() {
   const [downloadResults, setDownloadResults] = useState<ComicSearchResult[]>([])
   const [searchingDownloads, setSearchingDownloads] = useState(false)
   const [downloadingComic, setDownloadingComic] = useState<string | null>(null)
-  const downloaderUrl = (((import.meta as any).env?.VITE_DOWNLOADER_URL as string | undefined) || '').replace(/\\/$/, '')
+  const downloaderUrl = (((import.meta as any).env?.VITE_DOWNLOADER_URL as string | undefined) || '').replace(/\/$/, '')
   const [view, setView] = useState<View>('library')
   const [immersive, setImmersive] = useState(false)
   const [pages, setPages] = useState<string[]>([])
