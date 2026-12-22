@@ -6,6 +6,7 @@ import { readComicRange } from './filen'
 import { listLocalComics, removeLocalComic, saveLocalComic } from './localLibrary'
 
 type View = 'library' | 'reader'
+type ComicSearchResult = { title: string; url: string }
 type ComicBookmarks = Record<string, { page: number; total: number; title: string; updatedAt: number }>
 const BOOKMARKS_KEY = 'filen-comics-bookmarks-v1'
 function loadBookmarks(): ComicBookmarks { try { return JSON.parse(localStorage.getItem(BOOKMARKS_KEY) || '{}') } catch { return {} } }
@@ -29,6 +30,11 @@ export default function App() {
   const [localInputKey, setLocalInputKey] = useState(0)
   const [covers, setCovers] = useState<Record<string, string>>({})
   const [query, setQuery] = useState('')
+  const [downloadQuery, setDownloadQuery] = useState('')
+  const [downloadResults, setDownloadResults] = useState<ComicSearchResult[]>([])
+  const [searchingDownloads, setSearchingDownloads] = useState(false)
+  const [downloadingComic, setDownloadingComic] = useState<string | null>(null)
+  const downloaderUrl = (((import.meta as any).env?.VITE_DOWNLOADER_URL as string | undefined) || '').replace(/\\/$/, '')
   const [view, setView] = useState<View>('library')
   const [immersive, setImmersive] = useState(false)
   const [pages, setPages] = useState<string[]>([])
@@ -111,6 +117,39 @@ export default function App() {
     void run()
     return () => { cancelled = true; created.forEach(URL.revokeObjectURL) }
   }, [connected, comics])
+
+  async function searchExternalComics(e: React.FormEvent) {
+    e.preventDefault()
+    if (!downloaderUrl) { setError('The Railway downloader service is not configured yet.'); return }
+    if (downloadQuery.trim().length < 2) return
+    setSearchingDownloads(true); setError(''); setDownloadResults([])
+    try {
+      const response = await fetch(`${downloaderUrl}/api/search?q=${encodeURIComponent(downloadQuery.trim())}`)
+      if (!response.ok) throw new Error((await response.json().catch(() => null))?.detail || 'Comic search failed.')
+      const data = await response.json() as { results?: ComicSearchResult[] }
+      setDownloadResults(Array.isArray(data.results) ? data.results : [])
+      if (!data.results?.length) setError('No matching comics found.')
+    } catch (e) { setError(msg(e)) }
+    finally { setSearchingDownloads(false) }
+  }
+
+  async function downloadExternalComic(result: ComicSearchResult) {
+    if (!downloaderUrl || downloadingComic) return
+    setDownloadingComic(result.url); setError('')
+    try {
+      const response = await fetch(`${downloaderUrl}/api/download?post_url=${encodeURIComponent(result.url)}`)
+      if (!response.ok) throw new Error((await response.json().catch(() => null))?.detail || 'Comic download failed.')
+      const blob = await response.blob()
+      const disposition = response.headers.get('content-disposition') || ''
+      const match = disposition.match(/filename="?([^";]+)"?/i)
+      const safeFallback = result.title.replace(/[\\/:*?"<>|]/g, '').trim() + '.cbz'
+      const file = new File([blob], match?.[1] || safeFallback, { type: 'application/octet-stream' })
+      const { uploadComicFile } = await import('./filen')
+      await uploadComicFile(file, path)
+      await refresh(path)
+    } catch (e) { setError('Could not save comic to Filen: ' + msg(e)) }
+    finally { setDownloadingComic(null) }
+  }
 
   async function login(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setError('')
@@ -275,6 +314,15 @@ export default function App() {
       <section className="library-head"><div><span className="eyebrow">YOUR LIBRARY</span><h2>Comics</h2><p className="muted">Browse Filen or open comics stored on this device.</p></div><div className="count"><strong>{comics.length}</strong><span>in this folder</span></div></section>
       <div className="pathbar"><button className="crumb" onClick={() => refresh('/')}>Filen Drive</button>{crumbs.map((crumb, i) => <span className="crumb-wrap" key={i}><span className="slash">/</span><button className="crumb" onClick={() => refresh('/' + crumbs.slice(0, i + 1).join('/'))}>{crumb}</button></span>)}</div>
       <div className="toolbar"><div className="search"><Search /><input placeholder="Search this folder" value={query} onChange={e => setQuery(e.target.value)} /></div><button className="refresh" onClick={() => refresh()} disabled={busy}>Refresh</button><label className="local-add"><FilePlus size={16}/> Open local<input key={localInputKey} type="file" accept="*/*" multiple onChange={e => addLocalComics(e.target.files)} /></label></div>
+      <section className="download-search">
+        <div className="download-search-heading"><div><span className="eyebrow">COMIC SEARCH</span><h3>Find a comic to add</h3></div><span className="download-location">Saves to {path}</span></div>
+        <form className="download-search-form" onSubmit={searchExternalComics}>
+          <input value={downloadQuery} onChange={e => setDownloadQuery(e.target.value)} placeholder="Search comic titles…" minLength={2} />
+          <button className="primary" type="submit" disabled={!downloaderUrl || searchingDownloads || downloadQuery.trim().length < 2}>{searchingDownloads ? 'Searching…' : 'Search'}</button>
+        </form>
+        {!downloaderUrl && <p className="muted download-hint">Railway downloader is not connected yet.</p>}
+        {downloadResults.length > 0 && <div className="download-results">{downloadResults.map(result => <div className="download-result" key={result.url}><span>{result.title}</span><button onClick={() => downloadExternalComic(result)} disabled={!!downloadingComic}>{downloadingComic === result.url ? 'Downloading and saving…' : 'Save to Filen'}</button></div>)}</div>}
+      </section>
       {error && <p className="error">{error}</p>}
       {busy && <div className="loading">{loadingLabel || 'Loading Filen folder…'}</div>}
       {<><h3 className="section-label">Saved on this website</h3><p className="storage-note">Local comics are kept in this browser on this device. Removing one here never deletes the original file.</p>{(localLibraryLoading || savingLocal) && <div className="loading">{savingLocal ? 'Saving comic to this website…' : 'Restoring saved comics…'}</div>}<section className="comic-grid">{localComics.map((file, i) => <div className="local-comic-item" key={file.name + file.size + file.lastModified + i}><button className="comic-card" onClick={() => openLocalComic(file)}><div className="cover"><BookOpen/><span>{file.name.toLowerCase().endsWith('.cbr') ? 'CBR' : 'CBZ'}</span></div><strong>{file.name.replace(/\.(cbz|cbr)$/i, '')}</strong><small>{size(file.size)} · Saved locally{bookmarks['local:' + file.name + ':' + file.lastModified] ? ' · Page ' + (bookmarks['local:' + file.name + ':' + file.lastModified].page + 1) + ' saved' : ''}</small></button><button className="remove-local" title="Remove from website only" aria-label={'Remove ' + file.name + ' from website'} onClick={() => deleteSavedLocalComic(file)}><Trash2 size={15}/><span>Remove</span></button></div>)}</section></>}{folders.length > 0 && <section className="folder-grid">{folders.map(folder => <button className="folder-card" key={folder} onClick={() => refresh(path === '/' ? '/' + folder : path + '/' + folder)}><Folder /><span>{folder}</span><ChevronRight /></button>)}</section>}
