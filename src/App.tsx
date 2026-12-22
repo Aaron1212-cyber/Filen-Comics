@@ -120,7 +120,7 @@ export default function App() {
 
   async function searchExternalComics(e: React.FormEvent) {
     e.preventDefault()
-    if (!downloaderUrl) { setError('The Railway downloader service is not configured yet.'); return }
+    if (!downloaderUrl) { setError('The Render downloader service is not configured yet.'); return }
     if (downloadQuery.trim().length < 2) return
     setSearchingDownloads(true); setError(''); setDownloadResults([])
     try {
@@ -320,7 +320,7 @@ export default function App() {
           <input value={downloadQuery} onChange={e => setDownloadQuery(e.target.value)} placeholder="Search comic titles…" minLength={2} />
           <button className="primary" type="submit" disabled={!downloaderUrl || searchingDownloads || downloadQuery.trim().length < 2}>{searchingDownloads ? 'Searching…' : 'Search'}</button>
         </form>
-        {!downloaderUrl && <p className="muted download-hint">Railway downloader is not connected yet.</p>}
+        {!downloaderUrl && <p className="muted download-hint">Render downloader is not connected yet.</p>}
         {downloadResults.length > 0 && <div className="download-results">{downloadResults.map(result => <div className="download-result" key={result.url}><span>{result.title}</span><button onClick={() => downloadExternalComic(result)} disabled={!!downloadingComic}>{downloadingComic === result.url ? 'Downloading and saving…' : 'Save to Filen'}</button></div>)}</div>}
       </section>
       {error && <p className="error">{error}</p>}
