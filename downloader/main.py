@@ -27,6 +27,7 @@ app.add_middleware(
     allow_origins=list(ALLOWED_ORIGINS),
     allow_methods=["GET"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition"],
 )
 
 # Small in-memory limits keep the public browser-facing worker from being abused.
