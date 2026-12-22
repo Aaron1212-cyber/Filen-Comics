@@ -110,6 +110,27 @@ export async function getCachedCover(key: string) { return cacheGet(key) }
 export async function saveCachedCover(key: string, blob: Blob) { return cachePut(key, blob) }
 export function coverCacheKey(path: string, size: number) { return `${path}::${size}` }
 
+export async function extractComicCover(blob: Blob, filename: string): Promise<Blob> {
+  const { Archive } = await import('libarchive.js')
+  await Archive.init({ workerUrl: '/vendor/libarchive/worker-bundle.js' })
+  const archive = await Archive.open(new File([blob], filename))
+  const tree = await archive.extractFiles()
+  const images: Array<{ name: string; file: any }> = []
+  const collect = (node: any, prefix = '') => {
+    if (!node || typeof node !== 'object') return
+    for (const [name, value] of Object.entries(node)) {
+      const path = prefix ? `${prefix}/${name}` : name
+      if (isImage(path) && value && typeof (value as any).arrayBuffer === 'function') images.push({ name: path, file: value })
+      else if (value && typeof value === 'object' && !(value instanceof File)) collect(value, path)
+    }
+  }
+  collect(tree)
+  images.sort((a, b) => naturalCompare(a.name, b.name))
+  if (!images.length) throw new Error('No supported cover image was found in this comic.')
+  const cover = images.find(item => /(^|\\/)cover\\.(jpe?g|png|webp|gif|avif)$/i.test(item.name)) || images[0]
+  return new Blob([await cover.file.arrayBuffer()], { type: mime(cover.name) })
+}
+
 export async function unpackComic(blob: Blob, filename: string): Promise<string[]> {
   const { Archive } = await import('libarchive.js')
   await Archive.init({ workerUrl: '/vendor/libarchive/worker-bundle.js' })
