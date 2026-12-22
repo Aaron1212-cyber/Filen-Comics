@@ -138,7 +138,7 @@ export default function App() {
 
   async function downloadExternalComic(result: ComicSearchResult) {
     if (!downloaderUrl || downloadingComic) return
-    setDownloadingComic(result.url); setDownloadProgress(0); setDownloadPhase('Connecting to download host…'); setError('')
+    setDownloadingComic(result.url); setDownloadProgress(0); setDownloadPhase('Finding a working download link… this can take up to a minute'); setError('')
     try {
       const response = await fetch(`${downloaderUrl}/api/download?post_url=${encodeURIComponent(result.url)}`)
       if (!response.ok) throw new Error((await response.json().catch(() => null))?.detail || 'Comic download failed.')
@@ -163,7 +163,7 @@ export default function App() {
       const blob = new Blob(chunks, { type: 'application/octet-stream' })
       const file = new File([blob], match?.[1] || safeFallback, { type: 'application/octet-stream' })
       if (downloadDestination === 'filen') {
-        setDownloadPhase('Uploading to Filen…'); setDownloadProgress(null)
+        setDownloadPhase('Download received. Uploading to Filen…'); setDownloadProgress(null)
         const { uploadComicFile } = await import('./filen')
         await uploadComicFile(file, path)
         setDownloadPhase('Refreshing Filen…')
@@ -358,6 +358,7 @@ export default function App() {
           <button className="primary" type="submit" disabled={!downloaderUrl || searchingDownloads || downloadQuery.trim().length < 2}>{searchingDownloads ? 'Searching…' : 'Search'}</button>
         </form>
         {!downloaderUrl && <p className="muted download-hint">Render downloader is not connected yet.</p>}
+        {!!downloadingComic && <div className="download-status" role="status" aria-live="polite"><span className="download-status-text">{downloadProgress === null ? downloadPhase : `Receiving comic archive: ${downloadProgress}%`}</span>{downloadProgress !== null && <div className="download-progress-track"><div className="download-progress-fill" style={{ width: `${downloadProgress}%` }} /></div>}</div>}
         {downloadResults.length > 0 && <div className="download-results">{downloadResults.map(result => <div className="download-result" key={result.url}><span>{result.title}</span><button onClick={() => downloadExternalComic(result)} disabled={!!downloadingComic}>{downloadingComic === result.url ? (downloadProgress === null ? downloadPhase : `Downloading ${downloadProgress}%`) : downloadDestination === 'filen' ? 'Save to Filen' : 'Download to device'}</button></div>)}</div>}
       </section>
       {error && <p className="error">{error}</p>}
