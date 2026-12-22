@@ -88,9 +88,9 @@ export default function App() {
       const key = coverCacheKey(sourcePath, size)
       let blob = await getCachedCover(key)
       if (!blob) {
-        if (/\\.cbz$/i.test(name) && read) {
+        if (name.toLowerCase().endsWith('.cbz') && read) {
           const entries = await indexCbz(size, read)
-          const preferred = entries.find(entry => /(^|\\/)cover\\.(jpe?g|png|webp|gif|avif)$/i.test(entry.name)) || entries[0]
+          const preferred = entries.find(entry => entry.name.toLowerCase().endsWith('/cover.jpg') || entry.name.toLowerCase() === 'cover.jpg' || entry.name.toLowerCase().endsWith('/cover.png') || entry.name.toLowerCase() === 'cover.png') || entries[0]
           blob = await readCbzPage(preferred, read)
         } else {
           let archive: Blob
