@@ -43,7 +43,7 @@ def rate_limit(request: Request, bucket: str, limit: int, window: int = 3600):
     q.append(now)
 
 def clean(text: str) -> str:
-    return re.sub(r"\\s+", " ", text or "").strip()
+    return re.sub(r"\s+", " ", text or "").strip()
 
 def validate_getcomics_url(value: str) -> str:
     parsed = urlparse(value)
@@ -143,11 +143,19 @@ def resolve_download_url(url: str):
         pass
 
     # Some GetComics mirrors only expose their real download URL after JS runs.
+    if not public_host(url):
+        return None
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
             context = browser.new_context(accept_downloads=True)
             page = context.new_page()
+            def guard_route(route):
+                if public_host(route.request.url):
+                    route.continue_()
+                else:
+                    route.abort()
+            page.route("**/*", guard_route)
             captured = {"url": None}
             page.on("download", lambda download: captured.update(url=download.url))
             page.goto(url, wait_until="domcontentloaded", timeout=45000)
@@ -201,7 +209,7 @@ def download(request: Request, post_url: str = Query(min_length=12, max_length=1
     session.headers.update(HEADERS)
     upstream = safe_get(session, resolved, stream=True)
     disposition = upstream.headers.get("content-disposition", "")
-    match = re.search(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)', disposition, re.I)
+    match = re.search(r'filename="?([^";]+)', disposition, re.I)
     filename = unquote(match.group(1)).strip('"') if match else PurePosixPath(urlparse(upstream.url).path).name
     filename = re.sub(r'[\\/:*?"<>|\r\n]', "", filename).strip(" .")
     if not filename or not filename.lower().endswith((".cbz", ".cbr")):
