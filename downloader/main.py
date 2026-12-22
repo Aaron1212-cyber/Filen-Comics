@@ -18,6 +18,7 @@ BASE_URL = "https://getcomics.org"
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; FilenComicsDownloader/1.0)"}
 ALLOWED_ORIGINS = {
     "https://filen-comics.vercel.app",
+    "https://filen-comics-git-feature-rail-793894-aaronruppe7-2516s-projects.vercel.app",
     "http://localhost:5173",
     "http://127.0.0.1:5173",
 }
