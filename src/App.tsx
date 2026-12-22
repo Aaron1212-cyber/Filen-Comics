@@ -34,6 +34,7 @@ export default function App() {
   const [downloadResults, setDownloadResults] = useState<ComicSearchResult[]>([])
   const [searchingDownloads, setSearchingDownloads] = useState(false)
   const [downloadingComic, setDownloadingComic] = useState<string | null>(null)
+  const [downloadDestination, setDownloadDestination] = useState<'filen' | 'device'>('filen')
   const downloaderUrl = (((import.meta as any).env?.VITE_DOWNLOADER_URL as string | undefined) || '').replace(/\/$/, '')
   const [view, setView] = useState<View>('library')
   const [immersive, setImmersive] = useState(false)
@@ -144,10 +145,14 @@ export default function App() {
       const match = disposition.match(/filename="?([^";]+)"?/i)
       const safeFallback = result.title.replace(/[\\/:*?"<>|]/g, '').trim() + '.cbz'
       const file = new File([blob], match?.[1] || safeFallback, { type: 'application/octet-stream' })
-      const { uploadComicFile } = await import('./filen')
-      await uploadComicFile(file, path)
-      await refresh(path)
-    } catch (e) { setError('Could not save comic to Filen: ' + msg(e)) }
+      if (downloadDestination === 'filen') {
+        const { uploadComicFile } = await import('./filen')
+        await uploadComicFile(file, path)
+        await refresh(path)
+      } else {
+        saveBlobToDevice(blob, file.name)
+      }
+    } catch (e) { setError((downloadDestination === 'filen' ? 'Could not save comic to Filen: ' : 'Could not save comic to your device: ') + msg(e)) }
     finally { setDownloadingComic(null) }
   }
 
@@ -186,6 +191,17 @@ export default function App() {
       }
     } catch (e) { setActiveComic(null); setError(msg(e)) }
     finally { setBusy(false); setLoadingLabel('') }
+  }
+
+  async function downloadFilenComic(comic: ComicFile) {
+    if (downloadingComic) return
+    setDownloadingComic('filen:' + comic.path); setError('')
+    try {
+      const { readComic } = await import('./filen')
+      const blob = await readComic(comic.path, comic.size)
+      saveBlobToDevice(blob, comic.name)
+    } catch (e) { setError('Could not download from Filen: ' + msg(e)) }
+    finally { setDownloadingComic(null) }
   }
 
   async function openComic(comic: ComicFile) {
@@ -316,12 +332,13 @@ export default function App() {
       <div className="toolbar"><div className="search"><Search /><input placeholder="Search this folder" value={query} onChange={e => setQuery(e.target.value)} /></div><button className="refresh" onClick={() => refresh()} disabled={busy}>Refresh</button><label className="local-add"><FilePlus size={16}/> Open local<input key={localInputKey} type="file" accept="*/*" multiple onChange={e => addLocalComics(e.target.files)} /></label></div>
       <section className="download-search">
         <div className="download-search-heading"><div><span className="eyebrow">COMIC SEARCH</span><h3>Find a comic to add</h3></div><span className="download-location">Saves to {path}</span></div>
+        <div className="download-destination" role="group" aria-label="Download destination"><span>Download to</span><button type="button" className={downloadDestination === 'filen' ? 'selected' : ''} onClick={() => setDownloadDestination('filen')}>Filen</button><button type="button" className={downloadDestination === 'device' ? 'selected' : ''} onClick={() => setDownloadDestination('device')}>This device</button></div>
         <form className="download-search-form" onSubmit={searchExternalComics}>
           <input value={downloadQuery} onChange={e => setDownloadQuery(e.target.value)} placeholder="Search comic titles…" minLength={2} />
           <button className="primary" type="submit" disabled={!downloaderUrl || searchingDownloads || downloadQuery.trim().length < 2}>{searchingDownloads ? 'Searching…' : 'Search'}</button>
         </form>
         {!downloaderUrl && <p className="muted download-hint">Render downloader is not connected yet.</p>}
-        {downloadResults.length > 0 && <div className="download-results">{downloadResults.map(result => <div className="download-result" key={result.url}><span>{result.title}</span><button onClick={() => downloadExternalComic(result)} disabled={!!downloadingComic}>{downloadingComic === result.url ? 'Downloading and saving…' : 'Save to Filen'}</button></div>)}</div>}
+        {downloadResults.length > 0 && <div className="download-results">{downloadResults.map(result => <div className="download-result" key={result.url}><span>{result.title}</span><button onClick={() => downloadExternalComic(result)} disabled={!!downloadingComic}>{downloadingComic === result.url ? 'Downloading…' : downloadDestination === 'filen' ? 'Save to Filen' : 'Download to device'}</button></div>)}</div>}
       </section>
       {error && <p className="error">{error}</p>}
       {busy && <div className="loading">{loadingLabel || 'Loading Filen folder…'}</div>}
@@ -346,6 +363,17 @@ export default function App() {
       <footer className="reader-footer"><input aria-label="Page" type="range" min="0" max={Math.max(0, pageCount - 1)} value={page} onChange={e => scrollToPage(Number(e.target.value))} /><div><button onClick={() => scrollToPage(page - 1)} disabled={page === 0}>Previous page</button><button onClick={() => scrollToPage(page + 1)} disabled={page === pageCount - 1}>Next page</button></div></footer>
     </section>}
   </main>
+}
+function saveBlobToDevice(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  anchor.style.display = 'none'
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 function msg(e: unknown) { return e instanceof Error ? e.message : String(e) }
 function size(n?: number) {
