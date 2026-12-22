@@ -82,35 +82,54 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (!connected || !comics.length) return
     let cancelled = false
     const created: string[] = []
-    const load = async (comic: ComicFile) => {
-      if (!/\.cbz$/i.test(comic.name)) return
-      const key = coverCacheKey(comic.path, comic.size)
+    const load = async (name: string, size: number, sourcePath: string, read?: (position: number, length: number) => Promise<Uint8Array>, localFile?: File) => {
+      const key = coverCacheKey(sourcePath, size)
       let blob = await getCachedCover(key)
       if (!blob) {
-        const read = (position: number, length: number) => readComicRange(comic.path, position, length)
-        const entries = await indexCbz(comic.size, read)
-        const preferred = entries.find(entry => /(^|\/)cover\.(jpe?g|png|webp)$/i.test(entry.name)) || entries[0]
-        blob = await readCbzPage(preferred, read)
+        if (/\\.cbz$/i.test(name) && read) {
+          const entries = await indexCbz(size, read)
+          const preferred = entries.find(entry => /(^|\\/)cover\\.(jpe?g|png|webp|gif|avif)$/i.test(entry.name)) || entries[0]
+          blob = await readCbzPage(preferred, read)
+        } else {
+          let archive: Blob
+          if (localFile) archive = localFile
+          else {
+            const { readComic } = await import('./filen')
+            archive = await readComic(sourcePath, size)
+          }
+          const { extractComicCover } = await import('./archive')
+          blob = await extractComicCover(archive, name)
+        }
         await saveCachedCover(key, blob)
       }
       if (!cancelled) {
         const url = URL.createObjectURL(blob)
         created.push(url)
-        setCovers(current => ({ ...current, [comic.path]: url }))
+        setCovers(current => ({ ...current, [sourcePath]: url }))
       }
     }
     const run = async () => {
-      for (let i = 0; i < comics.length; i += 3) {
-        await Promise.all(comics.slice(i, i + 3).map(c => load(c).catch(() => undefined)))
+      const tasks: Promise<void>[] = []
+      if (connected) {
+        for (const comic of comics) {
+          const read = (position: number, length: number) => readComicRange(comic.path, position, length)
+          tasks.push(load(comic.name, comic.size, comic.path, read).catch(() => undefined))
+        }
+      }
+      for (const file of localComics) {
+        const sourcePath = 'local:' + file.name + ':' + file.lastModified
+        tasks.push(load(file.name, file.size, sourcePath, undefined, file).catch(() => undefined))
+      }
+      for (let i = 0; i < tasks.length; i += 3) {
+        await Promise.all(tasks.slice(i, i + 3))
         if (cancelled) break
       }
     }
     void run()
     return () => { cancelled = true; created.forEach(URL.revokeObjectURL) }
-  }, [connected, comics])
+  }, [connected, comics, localComics])
 
   async function login(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setError('')
