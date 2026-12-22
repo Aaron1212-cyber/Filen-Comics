@@ -127,7 +127,7 @@ export async function extractComicCover(blob: Blob, filename: string): Promise<B
   collect(tree)
   images.sort((a, b) => naturalCompare(a.name, b.name))
   if (!images.length) throw new Error('No supported cover image was found in this comic.')
-  const cover = images.find(item => /(^|\\/)cover\\.(jpe?g|png|webp|gif|avif)$/i.test(item.name)) || images[0]
+  const cover = images.find(item => item.name.toLowerCase().endsWith('/cover.jpg') || item.name.toLowerCase() === 'cover.jpg' || item.name.toLowerCase().endsWith('/cover.png') || item.name.toLowerCase() === 'cover.png') || images[0]
   return new Blob([await cover.file.arrayBuffer()], { type: mime(cover.name) })
 }
 
