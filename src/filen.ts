@@ -39,11 +39,22 @@ export async function restoreFilenSession(): Promise<boolean> {
     const session = sessionFromConfig(saved)
     const sdk = new FilenSDK({ ...session, metadataCache: true, connectToSocket: false })
     client = sdk
-    await sdk.fs().readdir({ path: '/' })
-    return true
+    // A saved session is still valid when the device is offline. Only verify it
+    // when Filen responds; never erase credentials because of a temporary outage.
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        sdk.fs().readdir({ path: '/' }),
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => reject(new Error('Filen session check timed out')), 3000)
+        })
+      ])
+      return true
+    } finally {
+      if (timeout) clearTimeout(timeout)
+    }
   } catch {
     client = null
-    localStorage.removeItem(SESSION_KEY)
     return false
   }
 }
