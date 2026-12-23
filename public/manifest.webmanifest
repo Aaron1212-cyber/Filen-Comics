@@ -1,1 +1,17 @@
-{"name":"Filen Comics","short_name":"Comics","start_url":"/","display":"standalone","background_color":"#101014","theme_color":"#101014","icons":[]}
+{
+  "name": "Filen Comics",
+  "short_name": "Comics",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#101014",
+  "theme_color": "#101014",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
