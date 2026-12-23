@@ -9,6 +9,12 @@ self.addEventListener('install', event => {
     if (!response.ok) throw new Error('Could not cache app shell');
     await cache.put(APP_SHELL, response.clone());
     await cache.put('/index.html', response.clone());
+    for (const asset of ['/manifest.webmanifest', '/icon.svg']) {
+      try {
+        const assetResponse = await fetch(asset, { cache: 'reload' });
+        if (assetResponse.ok) await cache.put(asset, assetResponse);
+      } catch { /* Optional metadata/icon cache. */ }
+    }
 
     // Pre-cache the built JavaScript and CSS referenced by the HTML.
     const html = await response.text();
