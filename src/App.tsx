@@ -15,6 +15,7 @@ export default function App() {
   const [password, setPassword] = useState('')
   const [twoFactor, setTwoFactor] = useState('')
   const [connected, setConnected] = useState(false)
+  const [offlineMode, setOfflineMode] = useState(false)
   const [authChecking, setAuthChecking] = useState(true)
   const [rememberMe, setRememberMe] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -57,7 +58,7 @@ export default function App() {
       // iPadOS can report navigator.onLine inconsistently in Airplane Mode.
       // Let the local library render immediately; session restoration is optional.
       if (!navigator.onLine) {
-        if (!cancelled) setAuthChecking(false)
+        if (!cancelled) { setOfflineMode(true); setAuthChecking(false) }
         return
       }
       try {
@@ -68,14 +69,18 @@ export default function App() {
           setConnected(true)
           await refresh('/')
         }
-      } catch (e) {
-        if (!cancelled) setError(msg(e))
+      } catch {
+        if (!cancelled) setOfflineMode(true)
       } finally {
         if (!cancelled) setAuthChecking(false)
       }
     }
-    void restore()
-    return () => { cancelled = true }
+    // Safety net for iPadOS network checks and stalled dynamic imports.
+    const startupFallback = window.setTimeout(() => {
+      if (!cancelled) { setOfflineMode(true); setAuthChecking(false) }
+    }, 4500)
+    void restore().finally(() => window.clearTimeout(startupFallback))
+    return () => { cancelled = true; window.clearTimeout(startupFallback) }
   }, [])
 
   async function refresh(nextPath = path) {
@@ -281,7 +286,7 @@ export default function App() {
 
   if (authChecking) return <main className="login-shell"><div className="login-card"><div className="brand"><div className="brand-icon"><BookOpen /></div><div><h1>Filen Comics</h1><p>Your cloud comic shelf</p></div></div><p className="muted">Checking your saved Filen session…</p></div></main>
 
-  if (!connected) return <main className="login-shell"><div className="login-card">
+  if (!connected && !offlineMode) return <main className="login-shell"><div className="login-card">
     <div className="brand"><div className="brand-icon"><BookOpen /></div><div><h1>Filen Comics</h1><p>Your cloud comic shelf</p></div></div>
     <h2>Connect your Filen account</h2><p className="muted">Your login is used in this browser to connect directly to Filen. No intermediary account server is included.</p>
     <form onSubmit={login}>
@@ -297,7 +302,7 @@ export default function App() {
 
   return <main className="app-shell">
     {view === 'library' ? <>
-      <header className="topbar"><div className="brand compact"><div className="brand-icon"><BookOpen /></div><div><h1>Filen Comics</h1><p>Connected to Filen</p></div></div><button className="icon-btn" onClick={logout}><LogOut /></button></header>
+      <header className="topbar"><div className="brand compact"><div className="brand-icon"><BookOpen /></div><div><h1>Filen Comics</h1><p>{offlineMode ? 'Offline · saved on this device' : 'Connected to Filen'}</p></div></div>{offlineMode ? <button className="refresh" onClick={() => window.location.reload()}>Retry connection</button> : <button className="icon-btn" onClick={logout}><LogOut /></button>}</header>
       <section className="library-head"><div><span className="eyebrow">YOUR LIBRARY</span><h2>Comics</h2><p className="muted">Browse Filen or open comics stored on this device.</p></div><div className="count"><strong>{comics.length}</strong><span>in this folder</span></div></section>
       <div className="pathbar"><button className="crumb" onClick={() => refresh('/')}>Filen Drive</button>{crumbs.map((crumb, i) => <span className="crumb-wrap" key={i}><span className="slash">/</span><button className="crumb" onClick={() => refresh('/' + crumbs.slice(0, i + 1).join('/'))}>{crumb}</button></span>)}</div>
       <div className="toolbar"><div className="search"><Search /><input placeholder="Search this folder" value={query} onChange={e => setQuery(e.target.value)} /></div><button className="refresh" onClick={() => refresh()} disabled={busy}>Refresh</button><label className="local-add"><FilePlus size={16}/> Open local<input key={localInputKey} type="file" accept="*/*" multiple onChange={e => addLocalComics(e.target.files)} /></label></div>
