@@ -53,9 +53,11 @@ export async function restoreFilenSession(): Promise<boolean> {
     } finally {
       if (timeout) clearTimeout(timeout)
     }
-  } catch {
+  } catch (error) {
     client = null
-    return false
+    // Keep the saved credentials. A failed network check does not mean the
+    // reusable session is invalid; the offline library can still be opened.
+    throw error
   }
 }
 
