@@ -66,6 +66,7 @@ export default function App() {
         const restored = await restoreFilenSession()
         if (cancelled) return
         if (restored && navigator.onLine) {
+          setOfflineMode(false)
           setConnected(true)
           await refresh('/')
         }
