@@ -285,10 +285,10 @@ export default function App() {
   const visible = comics.filter(c => c.name.toLowerCase().includes(query.toLowerCase()))
   const crumbs = path.split('/').filter(Boolean)
 
-  if (authChecking) return <main className="login-shell"><div className="login-card"><div className="brand"><div className="brand-icon"><BookOpen /></div><div><h1>Filen Comics</h1><p>Your cloud comic shelf</p></div></div><p className="muted">Checking your saved Filen session…</p></div></main>
+  if (authChecking) return <main className="login-shell"><div className="login-card"><div className="login-hero"><div className="brand-icon"><BookOpen /></div><h1>Filen Comics</h1><p>Your cloud comic shelf</p></div><p className="muted checking">Checking your saved Filen session…</p></div></main>
 
   if (!connected && !offlineMode) return <main className="login-shell"><div className="login-card">
-    <div className="brand"><div className="brand-icon"><BookOpen /></div><div><h1>Filen Comics</h1><p>Your cloud comic shelf</p></div></div>
+    <div className="login-hero"><div className="brand-icon"><BookOpen /></div><h1>Filen Comics</h1><p>Your cloud comic shelf</p></div>
     <h2>Connect your Filen account</h2><p className="muted">Your login is used in this browser to connect directly to Filen. No intermediary account server is included.</p>
     <form onSubmit={login}>
       <label>Email<input type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} required /></label>
@@ -303,20 +303,28 @@ export default function App() {
 
   return <main className="app-shell">
     {view === 'library' ? <>
-      <header className="topbar"><div className="brand compact"><div className="brand-icon"><BookOpen /></div><div><h1>Filen Comics</h1><p>{offlineMode ? 'Offline · saved on this device' : 'Connected to Filen'}</p></div></div>{offlineMode ? <button className="refresh" onClick={() => window.location.reload()}>Retry connection</button> : <button className="icon-btn" onClick={logout}><LogOut /></button>}</header>
-      <section className="library-head"><div><span className="eyebrow">YOUR LIBRARY</span><h2>Comics</h2><p className="muted">Browse Filen or open comics stored on this device.</p></div><div className="count"><strong>{comics.length}</strong><span>in this folder</span></div></section>
+      <header className="topbar"><div className="brand compact"><div className="brand-icon"><BookOpen /></div><div><h1>Filen Comics</h1><p>{offlineMode ? 'Offline · saved on this device' : 'Connected to Filen'}</p></div></div>{offlineMode ? <button className="refresh" onClick={() => window.location.reload()}>Retry connection</button> : <button className="icon-btn" onClick={logout} title="Log out" aria-label="Log out"><LogOut size={18}/></button>}</header>
+      {error && <p className="error" role="alert">{error}</p>}
+      {busy && <div className="loading toast" role="status">{loadingLabel || 'Loading Filen folder…'}</div>}
+      <section className="shelf">
+        <div className="shelf-head"><div><h2>On this device</h2><p className="storage-note">Kept in this browser. Removing a comic here never deletes the original file.</p></div><label className="local-add"><FilePlus size={16}/> Open local<input key={localInputKey} type="file" accept="*/*" multiple onChange={e => addLocalComics(e.target.files)} /></label></div>
+        {(localLibraryLoading || savingLocal) && <div className="loading" role="status">{savingLocal ? 'Saving comic to this website…' : 'Restoring saved comics…'}</div>}
+        {!localLibraryLoading && !savingLocal && !localComics.length && <p className="shelf-empty">Nothing saved yet. Use Open local to add a CBZ or CBR file.</p>}
+        <section className="comic-grid">{localComics.map((file, i) => <div className="local-comic-item" key={file.name + file.size + file.lastModified + i}><button className="comic-card" onClick={() => openLocalComic(file)}><div className="cover">{covers['local:' + file.name + ':' + file.lastModified] ? <img src={covers['local:' + file.name + ':' + file.lastModified]} alt="" loading="lazy" /> : <><BookOpen/><span>{file.name.toLowerCase().endsWith('.cbr') ? 'CBR' : 'CBZ'}</span></>}{progressBar(bookmarks['local:' + file.name + ':' + file.lastModified])}</div><strong>{file.name.replace(/\.(cbz|cbr)$/i, '')}</strong><small>{size(file.size)} · Saved locally{bookmarks['local:' + file.name + ':' + file.lastModified] ? ' · Page ' + (bookmarks['local:' + file.name + ':' + file.lastModified].page + 1) + ' saved' : ''}</small></button><button className="remove-local" title="Remove from website only" aria-label={'Remove ' + file.name + ' from website'} onClick={() => deleteSavedLocalComic(file)}><Trash2 size={15}/><span>Remove</span></button></div>)}</section>
+      </section>
+      <section className="shelf">
+        <div className="shelf-head"><div><h2>In Filen</h2><p className="storage-note">{comics.length} {comics.length === 1 ? 'comic' : 'comics'} in this folder</p></div></div>
       <div className="pathbar"><button className="crumb" onClick={() => refresh('/')}>Filen Drive</button>{crumbs.map((crumb, i) => <span className="crumb-wrap" key={i}><span className="slash">/</span><button className="crumb" onClick={() => refresh('/' + crumbs.slice(0, i + 1).join('/'))}>{crumb}</button></span>)}</div>
-      <div className="toolbar"><div className="search"><Search /><input placeholder="Search this folder" value={query} onChange={e => setQuery(e.target.value)} /></div><button className="refresh" onClick={() => refresh()} disabled={busy}>Refresh</button><label className="local-add"><FilePlus size={16}/> Open local<input key={localInputKey} type="file" accept="*/*" multiple onChange={e => addLocalComics(e.target.files)} /></label></div>
-      {error && <p className="error">{error}</p>}
-      {busy && <div className="loading">{loadingLabel || 'Loading Filen folder…'}</div>}
-      {<><h3 className="section-label">Saved on this website</h3><p className="storage-note">Local comics are kept in this browser on this device. Removing one here never deletes the original file.</p>{(localLibraryLoading || savingLocal) && <div className="loading">{savingLocal ? 'Saving comic to this website…' : 'Restoring saved comics…'}</div>}<section className="comic-grid">{localComics.map((file, i) => <div className="local-comic-item" key={file.name + file.size + file.lastModified + i}><button className="comic-card" onClick={() => openLocalComic(file)}><div className="cover">{covers['local:' + file.name + ':' + file.lastModified] ? <img src={covers['local:' + file.name + ':' + file.lastModified]} alt="" loading="lazy" /> : <><BookOpen/><span>{file.name.toLowerCase().endsWith('.cbr') ? 'CBR' : 'CBZ'}</span></>}</div><strong>{file.name.replace(/\.(cbz|cbr)$/i, '')}</strong><small>{size(file.size)} · Saved locally{bookmarks['local:' + file.name + ':' + file.lastModified] ? ' · Page ' + (bookmarks['local:' + file.name + ':' + file.lastModified].page + 1) + ' saved' : ''}</small></button><button className="remove-local" title="Remove from website only" aria-label={'Remove ' + file.name + ' from website'} onClick={() => deleteSavedLocalComic(file)}><Trash2 size={15}/><span>Remove</span></button></div>)}</section></>}{folders.length > 0 && <section className="folder-grid">{folders.map(folder => <button className="folder-card" key={folder} onClick={() => refresh(path === '/' ? '/' + folder : path + '/' + folder)}><Folder /><span>{folder}</span><ChevronRight /></button>)}</section>}
+      <div className="toolbar"><div className="search"><Search size={18}/><input placeholder="Search this folder" aria-label="Search this folder" value={query} onChange={e => setQuery(e.target.value)} /></div><button className="refresh" onClick={() => refresh()} disabled={busy}>Refresh</button></div>
+      {folders.length > 0 && <section className="folder-grid">{folders.map(folder => <button className="folder-card" key={folder} onClick={() => refresh(path === '/' ? '/' + folder : path + '/' + folder)}><Folder /><span>{folder}</span><ChevronRight /></button>)}</section>}
       <section className="comic-grid">{visible.map(comic => <button className="comic-card" key={comic.path} onClick={() => openComic(comic)}>
-        <div className="cover">{covers[comic.path] ? <img src={covers[comic.path]} alt="" loading="lazy" /> : <><BookOpen /><span>{comic.name.toLowerCase().endsWith('.cbr') ? 'CBR' : 'CBZ'}</span></>}</div>
+        <div className="cover">{covers[comic.path] ? <img src={covers[comic.path]} alt="" loading="lazy" /> : <><BookOpen /><span>{comic.name.toLowerCase().endsWith('.cbr') ? 'CBR' : 'CBZ'}</span></>}{progressBar(bookmarks['filen:' + comic.path])}</div>
         <strong>{comic.name.replace(/\.(cbz|cbr)$/i, '')}</strong><small>{size(comic.size)}{bookmarks['filen:' + comic.path] ? ' · Page ' + (bookmarks['filen:' + comic.path].page + 1) + ' saved' : ''}</small>
       </button>)}</section>
       {!busy && !folders.length && !visible.length && <div className="empty"><Cloud /><h3>No comics in this folder</h3><p>Open a folder in Filen or use Open local to read a CBZ/CBR from this device.</p></div>}
+      </section>
     </> : <section className={"reader" + (immersive ? " immersive" : "")}>
-      <header className="reader-bar"><button className="icon-btn" onClick={closeReader}><X /></button><div className="reader-name">{comicTitle}</div><span className="page-count">{page + 1} / {pageCount}</span><button className="reader-mode-btn" onClick={() => setImmersive(value => !value)} title={immersive ? "Exit full screen" : "Enter full screen"} aria-label={immersive ? "Exit full screen" : "Enter full screen"}>{immersive ? <Minimize2 size={17}/> : <Maximize2 size={17}/>}</button><button className={'bookmark-btn' + (bookmarks[activeComic?.path || '']?.page === page ? ' saved' : '')} onClick={bookmarkCurrentPage} title="Bookmark this page"><Bookmark size={17}/><span>Bookmark</span></button></header>
+      <header className="reader-bar"><button className="icon-btn" onClick={closeReader} title="Close comic" aria-label="Close comic"><X size={18}/></button><div className="reader-name">{comicTitle}</div><span className="page-count">{page + 1} / {pageCount}</span><button className="reader-mode-btn" onClick={() => setImmersive(value => !value)} title={immersive ? "Exit full screen" : "Enter full screen"} aria-label={immersive ? "Exit full screen" : "Enter full screen"}>{immersive ? <Minimize2 size={17}/> : <Maximize2 size={17}/>}</button><button className={'bookmark-btn' + (bookmarks[activeComic?.path || '']?.page === page ? ' saved' : '')} onClick={bookmarkCurrentPage} title="Bookmark this page"><Bookmark size={17}/><span>Bookmark</span></button></header>
       <div className="page-stage" ref={pageStageRef} onScroll={e => {
         const root = e.currentTarget
         const marker = Array.from(root.querySelectorAll<HTMLElement>('[data-page]')).find(el => el.getBoundingClientRect().bottom > root.getBoundingClientRect().top + 80)
@@ -327,9 +335,13 @@ export default function App() {
         </div>)}
       </div>
       {immersive && <button className="immersive-exit" onClick={() => setImmersive(false)} aria-label="Show reader controls"><Minimize2 size={17}/><span>Show controls</span></button>}
-      <footer className="reader-footer"><input aria-label="Page" type="range" min="0" max={Math.max(0, pageCount - 1)} value={page} onChange={e => scrollToPage(Number(e.target.value))} /><div><button onClick={() => scrollToPage(page - 1)} disabled={page === 0}>Previous page</button><button onClick={() => scrollToPage(page + 1)} disabled={page === pageCount - 1}>Next page</button></div></footer>
+      <footer className="reader-footer"><input aria-label="Page" type="range" min="0" max={Math.max(0, pageCount - 1)} value={page} onChange={e => scrollToPage(Number(e.target.value))} /><div><button onClick={() => scrollToPage(page - 1)} disabled={page === 0}><ChevronLeft size={18}/>Previous page</button><button onClick={() => scrollToPage(page + 1)} disabled={page === pageCount - 1}>Next page<ChevronRight size={18}/></button></div></footer>
     </section>}
   </main>
+}
+function progressBar(mark?: { page: number; total: number }) {
+  if (!mark?.total) return null
+  return <i className="progress" aria-hidden="true"><i style={{ width: `${Math.min(100, (mark.page + 1) / mark.total * 100)}%` }} /></i>
 }
 function msg(e: unknown) { return e instanceof Error ? e.message : String(e) }
 function size(n?: number) {
