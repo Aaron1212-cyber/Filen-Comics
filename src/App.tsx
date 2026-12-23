@@ -53,6 +53,11 @@ export default function App() {
     let cancelled = false
     void listLocalComics().then(files => { if (!cancelled) setLocalComics(files) }).catch(e => { if (!cancelled) setError('Could not restore local comics: ' + msg(e)) }).finally(() => { if (!cancelled) setLocalLibraryLoading(false) })
     const restore = async () => {
+      // The local library must remain usable without waiting for Filen or the network.
+      if (!navigator.onLine) {
+        if (!cancelled) setAuthChecking(false)
+        return
+      }
       try {
         const { restoreFilenSession } = await import('./filen')
         const restored = await restoreFilenSession()
